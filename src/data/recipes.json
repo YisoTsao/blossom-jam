@@ -1,0 +1,10 @@
+[
+  { "id": "spring_posy", "station": "bench", "craftSec": 3, "inputs": { "daisy": 2 }, "basePrice": 16, "moods": ["cheer"], "unlockDay": 1 },
+  { "id": "strawberry_jam", "station": "pot", "craftSec": 5, "inputs": { "strawberry": 2 }, "basePrice": 26, "moods": ["thanks"], "unlockDay": 1 },
+  { "id": "peony_berry_tea", "station": "pot", "craftSec": 6, "inputs": { "peony": 1, "strawberry": 1 }, "basePrice": 48, "moods": ["blessing"], "unlockDay": 2 },
+  { "id": "sweetheart_bouquet", "station": "bench", "craftSec": 5, "inputs": { "tulip": 2, "daisy": 1 }, "basePrice": 58, "moods": ["love"], "unlockDay": 4 },
+  { "id": "lavender_goodnight_tea", "station": "pot", "craftSec": 6, "inputs": { "lavender": 1, "daisy": 1 }, "basePrice": 50, "moods": ["calm"], "unlockDay": 6 },
+  { "id": "peony_ceremony_bouquet", "station": "bench", "craftSec": 8, "inputs": { "peony": 2, "lavender": 1 }, "basePrice": 104, "moods": ["blessing", "love"], "unlockDay": 7 },
+  { "id": "blueberry_jam", "station": "pot", "craftSec": 8, "inputs": { "blueberry": 2 }, "basePrice": 96, "moods": ["miss"], "unlockDay": 8 },
+  { "id": "moonlight_preserve", "station": "pot", "craftSec": 8, "inputs": { "blueberry": 1, "lavender": 1 }, "basePrice": 100, "moods": ["miss", "calm"], "unlockDay": 9 }
+]

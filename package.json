@@ -1,0 +1,26 @@
+{
+  "name": "blossom-and-jam",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "art": "node tools/build-art.mjs",
+    "fonts": "python3 tools/build-fonts.py",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build --mode single",
+    "e2e": "node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "phaser": "4.3.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}

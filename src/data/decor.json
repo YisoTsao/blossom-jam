@@ -1,0 +1,21 @@
+[
+  { "id": "awning_pink", "slot": "awning", "price": 0 },
+  { "id": "cloth_plain", "slot": "cloth", "price": 0 },
+  { "id": "lights_plain", "slot": "lights", "price": 0 },
+  { "id": "sign_plain", "slot": "sign", "price": 0 },
+  { "id": "cloth_gingham", "slot": "cloth", "price": 80, "theme": "picnic" },
+  { "id": "sign_mint", "slot": "sign", "price": 120, "theme": "mint" },
+  { "id": "lights_berry", "slot": "lights", "price": 150, "theme": "picnic" },
+  { "id": "cloth_lavender", "slot": "cloth", "price": 200, "theme": "dream" },
+  { "id": "ground_basket", "slot": "ground", "price": 250, "theme": "picnic" },
+  { "id": "awning_mint", "slot": "awning", "price": 300, "theme": "mint" },
+  { "id": "ground_planter", "slot": "ground", "price": 400, "theme": "mint" },
+  { "id": "sign_golden", "slot": "sign", "price": 500, "theme": "golden" },
+  { "id": "awning_lavender", "slot": "awning", "price": 650, "theme": "dream" },
+  { "id": "lights_golden", "slot": "lights", "price": 800, "theme": "golden" },
+  { "id": "lights_lavender", "slot": "lights", "price": 1000, "theme": "dream" },
+  { "id": "ground_fountain", "slot": "ground", "price": 1200, "theme": "golden" },
+  { "id": "ground_catbed", "slot": "ground", "price": 0, "gift": "mochi" },
+  { "id": "sign_honey", "slot": "sign", "price": 0, "gift": "bruno" },
+  { "id": "ground_mailbox", "slot": "ground", "price": 0, "gift": "poppy" }
+]

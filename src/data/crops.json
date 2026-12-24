@@ -1,0 +1,8 @@
+[
+  { "id": "daisy", "growSec": 15, "sell": 5, "unlockDay": 1 },
+  { "id": "strawberry", "growSec": 25, "sell": 8, "unlockDay": 1 },
+  { "id": "peony", "growSec": 45, "sell": 16, "unlockDay": 2 },
+  { "id": "tulip", "growSec": 35, "sell": 12, "unlockDay": 4 },
+  { "id": "lavender", "growSec": 60, "sell": 20, "unlockDay": 6 },
+  { "id": "blueberry", "growSec": 90, "sell": 30, "unlockDay": 8 }
+]

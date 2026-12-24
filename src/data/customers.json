@@ -1,0 +1,9 @@
+[
+  { "id": "mochi", "regular": true, "moods": ["miss", "calm"], "gift": "ground_catbed" },
+  { "id": "bruno", "regular": true, "moods": ["love", "thanks"], "gift": "sign_honey" },
+  { "id": "poppy", "regular": true, "moods": ["cheer", "blessing"], "gift": "ground_mailbox" },
+  { "id": "fox", "regular": false, "moods": [] },
+  { "id": "hamster", "regular": false, "moods": [] },
+  { "id": "duck", "regular": false, "moods": [] },
+  { "id": "lamb", "regular": false, "moods": [] }
+]
