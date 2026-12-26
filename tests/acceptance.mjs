@@ -10,8 +10,8 @@ const ok = (id, name, pass, info = '') => { if (!pass) bad++; console.log(`${pas
 const txt = (g, s) => g.page.evaluate((s) => document.querySelector(s)?.textContent ?? null, s)
 const click = async (g, s) => { const x = await g.page.locator(s).first().boundingBox(); await g.page.mouse.click(x.x + x.width / 2, x.y + x.height / 2) }
 const skip = (g, ms) => g.page.evaluate((ms) => window.bj.clock.skip(ms), ms)
-/** Time from the tap to the first visible answer. */
-const answer = async (g, sel, act) => { await g.page.evaluate(() => { document.querySelector('#toasts').innerHTML = '' }); const t = Date.now(); await act(); await g.page.waitForSelector(sel, { timeout: 1500 }); return Date.now() - t }
+/** Milliseconds from the press to the answer appearing in the page, timed inside the page so the test driver adds nothing. */
+const answer = async (g, sel, act) => { await g.page.evaluate(() => { document.querySelector('#toasts').innerHTML = '' }); await g.page.evaluate((sel) => { window.ans = null; let t = 0; addEventListener('pointerdown', () => { t = performance.now() }, { capture: true, once: true }); const o = new MutationObserver(() => { if (t && document.querySelector(sel)) { window.ans = performance.now() - t; o.disconnect() } }); o.observe(document.body, { childList: true, subtree: true }) }, sel); await act(); await g.page.waitForFunction(() => window.ans !== null, null, { timeout: 3000 }); return Math.round(await g.page.evaluate(() => window.ans)) }
 const guestsSum = (s) => Object.values(s.stats.guests).reduce((a, n) => a + n, 0)
 const shownSum = (g) => g.page.evaluate(() => [...document.querySelectorAll('.guest b')].reduce((a, e) => a + (parseInt(e.textContent) || 0), 0))
 /** Finishes the day through the rules, using the shelf the way a player would. */
@@ -53,7 +53,7 @@ await g.page.evaluate(() => { const c = window.bj.core; for (const p of c.s.plot
 { await click(g, '[data-v=settings]'); await click(g, '[data-v=sureReset]'); await g.shot('14-reset'); ok('P1-4', 'reset needs a second, explicit tap', (await g.state()).ordersDone === 1, await txt(g, '.panel p')); await click(g, '[data-a=close]:not(.x)'); await click(g, '[data-v=sureDay]'); const a = await g.state(); await click(g, '[data-a=restart]'); const s = await g.state(); ok('P1-4', 'restart today', s.ordersDone === 0 && s.coins === a.coins && s.hearts === a.hearts && s.day === 1 && s.phase === 'SERVICE', { coins: s.coins, hearts: s.hearts, done: s.ordersDone }) }
 await finish(g); await g.wait(3000); await g.shot('15-closing1')
 { const s = await g.state(); ok('P0-3', 'day 1 breakdown = total', s.stats.hearts === 5 && guestsSum(s) === 5 && (await shownSum(g)) === 5, s.stats.guests); ok('P0-2', 'day 1 dewdrops', s.dew >= 3, { dew: s.dew, log: s.stats.dew, shown: await g.page.evaluate(() => [...document.querySelectorAll('.box.v .stat')].map((e) => e.textContent)) })
-  const ms = await answer(g, '.panel.sm', () => click(g, '[data-a=dew]')); await g.wait(350); await g.shot('16-dewhelp'); ok('P0-2', 'too few dewdrops: explains sources', ms < 500, await txt(g, '.panel.sm p')); await click(g, '.x')
+  const ms = await answer(g, '.panel.sm', () => click(g, '[data-a=dew]')); await g.wait(350); await g.shot('16-dewhelp'); ok('P0-2', 'too few dewdrops: explains sources', ms < 500, `${ms} ms: ${await txt(g, '.panel.sm p')}`); await click(g, '.x')
   await click(g, '[data-a=tip]'); const t = await g.state(); ok('P0-2', 'tip jar is free', t.coins - s.coins === Math.floor(s.stats.income / 2) && t.dew === s.dew, `+${t.coins - s.coins}`) 
   await g.page.reload(); await g.page.waitForFunction(() => window.bj && !document.getElementById('boot')); const r = await g.state(); ok('keep', 'closing panel survives reload', r.coins === t.coins && r.hearts === t.hearts && r.dew === t.dew && (await shownSum(g)) === 5) }
 await click(g, '[data-a=night]'); await g.page.waitForSelector('[data-a=start]', { timeout: 9000 }); await g.wait(400); await g.shot('17-morning2')
