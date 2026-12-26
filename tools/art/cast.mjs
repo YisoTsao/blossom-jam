@@ -53,8 +53,8 @@ export const customers = [
 // ---- shopkeeper, 130x190 ----
 const HAIR = '#B98468', HAIRD = '#9C6B53', SKIN = '#FFE6D6'
 function girl(pose) {
-  const eye = pose === 'cheer' ? path('M45 70Q50 62 55 70M75 70Q80 62 85 70', 'none', 3, '', C.ink) : pose === 'bend' ? path('M45 72Q50 77 55 72M75 72Q80 77 85 72', 'none', 3, '', C.ink) : [50, 80].map((x) => el(x, 71, 4.6, 6, C.ink, 0) + el(x - 1.5, 68.6, 1.7, 2, '#fff', 0)).join('')
-  const mouth = pose === 'cheer' ? path('M58 80Q65 83 72 80Q71 91 65 91Q59 91 58 80Z', '#C9606F', 2) : path('M60 82Q65 87 70 82', 'none', 2.3)
+  const eye = pose === 'give' ? [54, 84].map((x) => heart(x, 71, 6.5, '#D9667F', 1.8)).join('') : pose === 'cheer' ? path('M45 70Q50 62 55 70M75 70Q80 62 85 70', 'none', 3, '', C.ink) : pose === 'bend' ? path('M45 72Q50 77 55 72M75 72Q80 77 85 72', 'none', 3, '', C.ink) : [50, 80].map((x) => el(x, 71, 4.6, 6, C.ink, 0) + el(x - 1.5, 68.6, 1.7, 2, '#fff', 0)).join('')
+  const mouth = pose === 'give' ? path('M62 81Q69 84 76 81Q75 91 69 91Q63 91 62 81Z', '#C9606F', 2) : pose === 'cheer' ? path('M58 80Q65 83 72 80Q71 91 65 91Q59 91 58 80Z', '#C9606F', 2) : path('M60 82Q65 87 70 82', 'none', 2.3)
   const head = path('M22 66Q18 22 65 20Q112 22 108 66Q112 92 100 100Q88 104 90 84L40 84Q42 104 30 100Q18 92 22 66Z', HAIR) + path('M32 66Q32 36 65 36Q98 36 98 66Q98 98 65 99Q32 98 32 66Z', SKIN, 2.3) +
     eye + el(41, 81, 6.5, 4.2, '#F4A3AE', 0, 'opacity=".8"') + el(89, 81, 6.5, 4.2, '#F4A3AE', 0, 'opacity=".8"') + mouth +
     path('M30 66Q30 34 64 32Q100 34 100 66Q92 60 88 48Q80 58 64 57Q48 56 44 48Q40 60 30 66Z', HAIR, 2.3) + path('M52 42Q64 38 78 42', 'none', 3, 'opacity=".5"', '#F0CBB0') +
@@ -64,11 +64,13 @@ function girl(pose) {
   const arm = (d) => path(d, 'none', 13.5) + path(d, 'none', 8.6, '', SKIN)
   const sleeve = (x, r) => el(x, 109, 10.5, 9, '#FBD9DC', 2.3, `transform="rotate(${r} ${x} 109)"`)
   if (pose === 'cheer') return arm('M42 108Q18 100 13 78') + arm('M88 108Q112 100 117 78') + legs + dress + sleeve(44, -30) + sleeve(86, 30) + g(head, 'translate(0 -3)')
+  // Turned to the stall on her right, holding a hand out to the guest.
+  if (pose === 'give') return arm('M42 110Q26 122 34 138') + legs + g(dress, 'skewX(-3) translate(5 0)') + arm('M88 110Q106 116 119 101') + sleeve(44, 10) + sleeve(87, -28) + g(head, 'translate(5 -2) rotate(5 65 90)')
   if (pose === 'bend') return legs + g(dress, 'rotate(-6 65 160)') + g(arm('M36 118Q18 132 20 154') + arm('M78 118Q54 140 32 156') + sleeve(38, -20) + sleeve(80, 20) + g(head, 'translate(-12 14) rotate(-10 65 60)'), '')
   if (pose === 'stir') return legs + dress + arm('M42 110Q28 126 44 136') + path('M96 142L108 96', 'none', 8) + path('M96 142L108 96', 'none', 3.6, '', C.wood) + arm('M88 110Q108 116 102 124') + sleeve(44, 10) + sleeve(86, -10) + g(head, 'rotate(3 65 90)')
   return legs + dress + arm('M42 110Q28 128 36 142') + arm('M88 110Q102 128 94 142') + sleeve(44, 10) + sleeve(86, -10) + head
 }
-export const girls = ['idle', 'bend', 'cheer', 'stir'].map((p) => sprite(`girl_${p}`, 130, 192, girl(p), { under: shadow(70, 184, 38, 8, .28), seed: 9, tex: .3 }))
+export const girls = ['idle', 'bend', 'cheer', 'stir', 'give'].map((p) => sprite(`girl_${p}`, 130, 192, girl(p), { under: shadow(70, 184, 38, 8, .28), seed: 9, tex: .3 }))
 
 // ---- little visitors for themed sets, 80x66 ----
 const critter = (id, b) => sprite(`critter_${id}`, 84, 70, b, { under: shadow(46, 62, 30, 6), rim: 2, seed: 4 })

@@ -10,5 +10,5 @@ export function slotAt(x: number, y: number) { const c = Math.floor((x - 664) / 
 export function customerAt(x: number, y: number) { if (y < 126 || y > 424) return -1; const i = Math.floor((x - 652) / 205); return i >= 0 && i < 3 && x < 1268 ? i : -1 }
 export const stationX = { bench: 1090, pot: 1205 } as const
 export const jobPos = (st: 'bench' | 'pot', slot: number, cap: number) => ({ x: stationX[st] + (cap > 1 ? (slot ? 27 : -27) : 0), y: 459 })
-export const seedX = (i: number) => 68 + i * 90, SEED_Y = 652
+export const seedX = (i: number) => 68 + i * 90, SEED_Y = 652, AGAIN_X = 600
 export const recipeX = (i: number) => 694 + i * 75.6, RECIPE_Y = 656

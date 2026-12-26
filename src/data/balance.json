@@ -1,9 +1,10 @@
 {
   "ordersPerDay": [5, 8, 10, 10, 12, 12, 14, 14, 15, 15],
+  "bigOrderFromDay": 2, "bigOrderEvery": 6, "bigOrderHearts": 2,
   "moodOrderFromDay": 3, "moodOrderChance": 0.4,
   "mergeFromDay": 5, "refinedOrderEvery": 5, "refinedMultiplier": 2.5,
   "orderMultiplier": 1.25, "quickSellMultiplier": 0.5,
-  "shelfSlots": 8, "maxCustomers": 3,
+  "shelfSlots": 8, "shelfStart": 4, "shelfUpgrade": 200, "maxCustomers": 3,
   "comboForDew": 5, "dewPerDay": 4, "keepIngredients": 4,
   "festivalDay": 10, "featuredFromDay": 11, "featuredEvery": 5,
   "friendshipSteps": [5, 15, 30],
@@ -12,6 +13,10 @@
   "stationUpgrades": { "bench": 600, "pot": 900 },
   "sprinklerDew": 3, "sprinklerGrowth": 0.5,
   "tipDew": 5, "tipShare": 0.5,
+  "dewClose": 2, "dewAllOrders": 1, "dewFriend": 3,
+  "patienceBase": 25, "patienceMood": 60, "patienceSlow": 1.6, "patienceBonus": [0.3, 0.15, 0],
+  "comboStep": 0.1, "comboMax": 1.5, "comboSec": 20,
+  "rescueCoins": 40,
   "basketHours": 4, "basketShare": 0.1, "basketDew": 1, "basketTripleDew": 3,
   "linesPerMood": 6
 }

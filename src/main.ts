@@ -23,7 +23,7 @@ async function boot() {
   const sound = new Sound(); sound.setVolumes(core.s.settings.music, core.s.settings.sfx); sound.setPlatformMute(platform.muted); platform.onMuteChange((m) => sound.setPlatformMute(m))
 
   let dead = false, warned = false, last = 0
-  const save = () => { if (dead) return; if (!ui.basketWaiting) core.touch(); last = Date.now(); if (!platform.save(KEY, JSON.stringify(core.s)) && !warned) { warned = true; ui.toast(t('toast.save')) } }
+  const save = () => { if (dead) return; if (!ui.basketWaiting) core.touch(); last = Date.now(); core.settle(); if (!platform.save(KEY, JSON.stringify(core.s)) && !warned) { warned = true; ui.toast(t('toast.save')) } }
   const ui: UI = new UI($('stage'), core, sound, platform, save, () => { dead = true; const s = newGame(clock.now()); s.settings = { ...core.s.settings }; platform.save(KEY, JSON.stringify(s)); location.reload() })
   const scene = new ShopScene(); ui.scene = scene
 

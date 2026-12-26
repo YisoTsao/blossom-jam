@@ -41,9 +41,16 @@ const mound = path('M8 62Q4 20 30 14Q62 6 94 14Q120 20 116 62Q118 100 96 106Q62 
 const lockIcon = (x, y, s) => at(x, y, path('M-10 -2L-10 -12Q-10 -23 0 -23Q10 -23 10 -12L10 -2', 'none', 7.5) + path('M-10 -2L-10 -12Q-10 -23 0 -23Q10 -23 10 -12L10 -2', 'none', 3, '', C.wood) + rect(-16, -4, 32, 25, 7, C.butterD) + el(0, 6, 3.6, 3.6, C.cocoa, 0) + path('M0 7L0 13', 'none', 3.4), s)
 export const plots = [
   sprite('plot_empty', 124, 118, mound, { rim: 0, seed: 14, tex: .3 }),
-  sprite('plot_locked', 124, 118, path('M8 62Q4 20 30 14Q62 6 94 14Q120 20 116 62Q118 100 96 106Q62 114 28 106Q6 100 8 62Z', '#BDCFAC', 2.2, '', '#8FA98D') + many(6, (i) => { const x = 24 + i * 15, y = 34 + (i % 3) * 26; return path(`M${x} ${y}q-3 -9 -7 -10M${x} ${y}q0 -10 1 -14M${x} ${y}q4 -8 8 -9`, 'none', 2.4, '', '#8FAE86') }) + lockIcon(62, 62, 1), { rim: 0 }),
+  sprite('plot_locked', 124, 118, path('M8 62Q4 20 30 14Q62 6 94 14Q120 20 116 62Q118 100 96 106Q62 114 28 106Q6 100 8 62Z', '#BDCFAC', 2.2, '', '#8FA98D') + path('M14 84Q10 36 40 26Q62 18 84 26Q114 36 110 84', 'none', 6.5, '', '#8FA98D') + path('M14 84Q10 36 40 26Q62 18 84 26Q114 36 110 84', 'none', 3, '', C.leaf) + [[17, 58, 190], [24, 40, 100], [48, 24, -150], [76, 24, -30], [100, 40, 80], [107, 58, -10]].map(([x, y, a], i) => leaf(x, y, 17, 7, a, i % 2 ? C.leaf : C.leafD, 1.8)).join('') + [[14, 82, C.blush], [30, 32, C.lav], [62, 21, C.blush], [94, 32, C.butter], [110, 82, C.blush]].map(([x, y, c]) => at(x, y, path('M0 -9Q9 -5 7 4Q4 10 0 10Q-4 10 -7 4Q-9 -5 0 -9Z', c, 2) + path('M0 -9Q-3 0 0 9M-7 5Q0 13 7 5', 'none', 1.4, 'opacity=".6"'))).join('') + many(3, (i) => daisy(38 + i * 25, 98 - (i % 2) * 4, .34)) + lockIcon(62, 62, .8), { rim: 0 }),
   sprite('plot_sel', 124, 118, path('M8 62Q4 20 30 14Q62 6 94 14Q120 20 116 62Q118 100 96 106Q62 114 28 106Q6 100 8 62Z', 'none', 5, '', C.cream), { rim: 0, raw: true }),
 ]
+// Stands in for the second shelf row until it is bought.
+export const shelfDeco = [sprite('shelf_deco', 350, 72,
+  at(40, 0, path('M-12 34Q-17 60 -9 66L9 66Q17 60 12 34Z', '#BFDDCB') + tulip(-9, 20, .5, -14) + tulip(9, 19, .5, 12) + daisy(0, 14, .52) + path('M-12 36L12 36', 'none', 2.4)) +
+  at(100, 47, rect(-16, -10, 32, 30, 8, '#EE8797', 2.3) + path('M-18 -9Q0 -26 18 -9Z', C.cream, 2.3) + heart(0, 5, 6, C.cream, 0)) + at(137, 51, rect(-13, -8, 26, 24, 7, '#8F9BCB', 2.3) + path('M-15 -7Q0 -21 15 -7Z', C.butter, 2.3)) +
+  at(196, 0, rect(-26, 54, 52, 12, 3, C.lav, 2.2) + rect(-22, 42, 44, 12, 3, C.blush, 2.2) + rect(-24, 30, 46, 12, 3, C.sage, 2.2)) + at(196, 20, el(0, 2, 10, 8, C.cream, 2.2) + path('M9 0Q17 0 14 6Q12 9 8 7', 'none', 2.2)) +
+  at(258, 0, path('M-20 40L20 40L15 66Q0 70 -15 66Z', C.wood) + strawberry(-9, 34, .5, -10) + strawberry(9, 34, .5, 10) + path('M-18 50L18 50', 'none', 1.8, 'opacity=".6"')) +
+  lockIcon(318, 40, .8), { rim: 1.6, seed: 17 })]
 // ---------------- stall dressing ----------------
 function awning(id, a, b, deco = '') {
   const n = 14, W0 = 650, sw = W0 / n

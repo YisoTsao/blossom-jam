@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 mkdirSync('/tmp/shots', { recursive: true })
 const site = await serve(new URL('../dist', import.meta.url).pathname), browser = await launch()
 const plot = (i) => [100 + (i % 4) * 128, 230 + Math.floor(i / 4) * 129], slot = (i) => [708 + (i % 4) * 87.3, i < 4 ? 470 : 550], cust = (i) => [754 + i * 205, 320]
-const view = (p) => p.evaluate(() => { const { core: c, ui, scene } = window.bj, s = c.s; return { day: s.day, phase: s.phase, paused: ui.paused(), top: ui.stack.at(-1) ?? null, orders: s.orders.map((o, i) => (o && scene.cust[i] && !scene.cust[i].leaving ? { ...o, ok: o.kind === 'mood' ? c.recipes.filter((r) => r.moods.includes(o.mood)).map((r) => r.id) : [o.recipe] } : null)), shelf: s.shelf, inv: s.inventory, stage: Array.from({ length: s.plotCount }, (_, i) => c.stage(i)), growing: s.plots.map((p) => p.crop), jobs: ['bench', 'pot'].map((k) => [0, 1].map((i) => (s.jobs[k][i] ? { r: s.jobs[k][i].recipe, p: c.jobProgress(k, i) } : null))), recipes: c.recipes.map((r) => ({ id: r.id, inputs: r.inputs, station: r.station })), crops: c.crops.map((x) => x.id), done: s.ordersDone, coins: s.coins, seed: ui.seedId, plots: s.plotCount } })
+const view = (p) => p.evaluate(() => { const { core: c, ui, scene } = window.bj, s = c.s; return { day: s.day, phase: s.phase, paused: ui.paused(), top: ui.stack.at(-1) ?? null, orders: s.orders.map((o, i) => (o && scene.cust[i] && !scene.cust[i].leaving ? { ...o, ok: o.kind === 'mood' ? c.recipes.filter((r) => r.moods.includes(o.mood)).map((r) => r.id) : c.wants(o).map((w) => w.recipe) } : null)), shelf: s.shelf, open: s.shelfOpen, prices: Object.fromEntries(c.crops.map((x) => [x.id, x.seed])), inv: s.inventory, stage: Array.from({ length: s.plotCount }, (_, i) => c.stage(i)), growing: s.plots.map((p) => p.crop), jobs: ['bench', 'pot'].map((k) => [0, 1].map((i) => (s.jobs[k][i] ? { r: s.jobs[k][i].recipe, p: c.jobProgress(k, i) } : null))), recipes: c.recipes.map((r) => ({ id: r.id, inputs: r.inputs, station: r.station })), crops: c.crops.map((x) => x.id), done: s.ordersDone, coins: s.coins, seed: ui.seedId, plots: s.plotCount } })
 async function stretch(name, from, to, opts) {
   const g = await open(browser, site.url, { w: 800, h: 450, ...opts }), t0 = Date.now(), log = []
   const click = async (sel) => { // The closing panel may slide in just before a click; the loop then simply looks again.
@@ -20,7 +20,7 @@ async function stretch(name, from, to, opts) {
     if (Date.now() - t0 > 85000) throw new Error(`${name}: too slow or stuck ${JSON.stringify(v)}`)
     if (v.phase === 'CLOSING' || v.phase === 'MORNING') {
       if (v.top === 'story') await click('[data-a=close]')
-      else if (v.top === 'closing') { log.push(`day ${v.day}: ${v.coins} coins`); if (v.plots < 12) await g.page.evaluate(() => window.bj.core.buyPlots()); await click('[data-a=night]') }
+      else if (v.top === 'closing') { log.push(`day ${v.day}: ${v.coins} coins`); if (v.plots < 12) await g.page.evaluate(() => { const c = window.bj.core; if (c.s.shelfOpen < 8) c.buyShelf(); c.buyPlots() }); await click('[data-a=night]') }
       else if (v.top === 'morning') await click('[data-a=start]')
       else await g.wait(150)
       continue
@@ -38,11 +38,11 @@ async function stretch(name, from, to, opts) {
       acted = true; break
     }
     if (acted) { await g.wait(30); continue }
-    const want = v.orders.filter(Boolean).flatMap((o) => Array(o.tier === 2 ? 2 : 1).fill(o.ok[0]))
+    const want = v.orders.filter(Boolean).flatMap((o) => Array(o.tier === 2 ? 2 : 1).fill(o.ok[0]).concat(o.kind === 'big' ? o.ok.slice(1) : []))
     const refined = v.orders.find((o) => o?.tier === 2)
     if (refined) { const a = v.shelf.flatMap((p, i) => (p?.recipe === refined.ok[0] && p.tier === 1 ? [i] : [])); if (a.length > 1) { await g.swipe([slot(a[0]), slot(a[1])]); await g.wait(30); continue } }
-    if (v.jobs[0].some((j) => j?.p >= 1) && v.shelf.includes(null)) { await g.tap(1090, 520); continue }
-    if (v.jobs[1].some((j) => j?.p >= 1) && v.shelf.includes(null)) { await g.tap(1205, 520); continue }
+    if (v.jobs[0].some((j) => j?.p >= 1) && v.shelf.slice(0, v.open).includes(null)) { await g.tap(1090, 520); continue }
+    if (v.jobs[1].some((j) => j?.p >= 1) && v.shelf.slice(0, v.open).includes(null)) { await g.tap(1205, 520); continue }
     for (const p of [...v.shelf, ...v.jobs.flat().filter(Boolean).map((j) => ({ recipe: j.r }))]) if (p) { const k = want.indexOf(p.recipe); if (k >= 0) want.splice(k, 1) }
     const next = want.find((id) => { const r = v.recipes.find((x) => x.id === id); return !v.jobs[r.station === 'bench' ? 0 : 1][0] && Object.entries(r.inputs).every(([k, n]) => (v.inv[k] ?? 0) >= n) })
     if (next) { await click(`[data-a=craft][data-v=${next}]`); continue }
@@ -52,7 +52,8 @@ async function stretch(name, from, to, opts) {
     if (empty.length) {
       const need = {}; for (const id of want) for (const [k, n] of Object.entries(v.recipes.find((r) => r.id === id).inputs)) need[k] = (need[k] ?? 0) + n
       for (const k in need) need[k] -= (v.inv[k] ?? 0) + v.growing.filter((c) => c === k).length
-      const seed = Object.keys(need).sort((a, b) => need[b] - need[a]).find((k) => need[k] > 0) ?? v.crops[Math.floor(Math.random() * v.crops.length)]
+      const can = v.crops.filter((k) => v.prices[k] <= v.coins); if (!can.length && v.coins >= 3) { await g.wait(80); continue }
+      const seed = Object.keys(need).sort((a, b) => need[b] - need[a]).find((k) => need[k] > 0) ?? can[Math.floor(Math.random() * can.length)] ?? 'daisy'
       if (v.seed !== seed) await click(`[data-a=seed][data-v=${seed}]`)
       await g.swipe(empty.slice(0, 3).map(plot).concat(empty.length === 1 ? [plot(empty[0])] : []), 3); continue
     }

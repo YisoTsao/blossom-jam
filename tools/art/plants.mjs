@@ -12,9 +12,11 @@ export const strawberry = (x, y, s = 1, rot = 0) => {
   return at(x, y, path(body, '#F08C9C') + `<path d="M0 26C-9 22 14 14 18 -6C22 5 14 21 0 26Z" fill="${C.berry}" opacity=".5"/>` + el(-9, -7, 5, 3.4, '#FFE1E4', 0, 'opacity=".85" transform="rotate(-25 -9 -7)"') + seeds +
     path('M0 -13Q-9 -8 -17 -12Q-11 -17 -9 -20Q-4 -20 0 -24Q4 -20 9 -20Q11 -17 17 -12Q9 -8 0 -13Z', C.leaf, 2.2) + path('M0 -22Q1 -28 5 -30', 'none', 3), s, rot)
 }
+// Open peony: loose wavy outer petals around a wide golden heart, so it never reads as a rose spiral.
+const petalP = (r, w, h, f, n, off, sw) => Array.from({ length: n }, (_, i) => g(path(`M0 0Q${-w} ${-h * .35} ${-w * .86} ${-h * .8}Q${-w * .62} ${-h * 1.06} ${-w * .3} ${-h * .93}Q0 ${-h * 1.14} ${w * .3} ${-h * .93}Q${w * .62} ${-h * 1.06} ${w * .86} ${-h * .8}Q${w} ${-h * .35} 0 0Z`, i % 2 ? f[0] : f[1], sw), `rotate(${off + (i * 360) / n}) translate(0 ${-r})`)).join('')
 export const peony = (x, y, s = 1, rot = 0) => at(x, y,
-  path(scallop(0, 0, 32, 29, 9, .28), '#F9C9CF') + path(scallop(-1, 1, 25, 22, 8, .26, .4), C.blush, 2) + path(scallop(0, 3, 18, 15, 7, .3, .1), '#F09FAE', 1.9) +
-  path(scallop(0, 4, 10, 8, 6, .34, .5), '#DC7389', 1.8) + path('M-4 4Q0 0 4 4Q1 8 -2 6', 'none', 1.5) + path('M-26 -12Q-20 -25 -6 -28', 'none', 3.4, 'opacity=".75"', '#FFF1F0'), s, rot)
+  petalP(2, 15, 31, ['#FBD3D8', '#F9C6CE'], 7, 0, 2.1) + petalP(1, 12, 22, [C.blush, '#F2A9B6'], 6, 26, 1.9) + petalP(0, 9, 14, ['#EE97A8', '#E88699'], 5, 8, 1.7) +
+  el(0, 0, 8.5, 8, C.butterD, 1.9) + Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4; return el(Math.cos(a) * 8.5, Math.sin(a) * 8, 2.3, 2.3, C.butter, 1.1) }).join('') + el(-1, -1, 3.2, 2.8, '#C9D8A8', 0), s, rot)
 export const tulip = (x, y, s = 1, rot = 0, c = C.peach, cd = '#F2A98B') => at(x, y,
   path('M-19 -20Q-23 12 0 20Q23 12 19 -20Q10 -12 8 -8Q4 -20 0 -27Q-4 -20 -8 -8Q-10 -12 -19 -20Z', c) +
   path('M0 -27Q-13 -8 -8 8Q-4 17 0 19Q4 17 8 8Q13 -8 0 -27Z', cd, 2.1) + path('M-14 -10Q-15 4 -8 11', 'none', 3, 'opacity=".8"', C.cream), s, rot)
@@ -35,17 +37,20 @@ const base = mound
 // each crop: sprout, bud, ripe
 const S = {
   daisy: [
-    leaf(64, 114, 17, 7, -40) + leaf(64, 114, 17, 7, 220),
+    // daisy: two round leaves on a short stem
+    stem(64, 118, 64, 100, 0, C.leafD, 4) + el(48, 98, 15, 11, C.leaf, 2.2, 'transform="rotate(18 48 98)"') + el(80, 98, 15, 11, C.leaf, 2.2, 'transform="rotate(-18 80 98)"') + path('M38 95Q48 99 60 103M90 95Q80 99 68 103', 'none', 1.3, 'opacity=".45"') + el(64, 93, 5.5, 6, '#FFFDF8', 2),
     stem(64, 118, 64, 80) + stem(60, 118, 42, 92, -4) + leaf(64, 114, 24, 9, -18) + leaf(62, 114, 24, 9, 200, C.leafD) + [[64, 74, 1], [41, 88, .8]].map(([x, y, s]) => at(x, y, el(0, 0, 11, 12, '#FBEFE4') + path('M-10 4Q0 14 10 4Q8 14 0 14Q-8 14 -10 4Z', C.leaf, 2) + path('M-4 -10L-3 2M4 -10L3 2', 'none', 1.5), s)).join(''),
     stem(62, 118, 64, 62) + stem(58, 118, 34, 84, -6) + stem(68, 118, 95, 82, 6) + leaf(66, 112, 34, 12, -14) + leaf(60, 112, 34, 12, 194, C.leafD) + daisy(33, 80, .92, -10) + daisy(96, 78, .92, 12) + daisy(64, 50, 1.12),
   ],
   strawberry: [
-    leaf(64, 114, 15, 10, -20, C.leafD) + leaf(64, 114, 15, 10, 200, C.leafD) + leaf(64, 114, 17, 10, -90),
+    // strawberry: one stalk with three broad toothed leaflets
+    stem(64, 118, 64, 92, 0, '#D9899A', 4) + [[-90, 1], [-12, .92], [192, .92]].map(([a, s]) => at(64, 95, path('M0 0Q3 -13 11 -13L14 -10L19 -14L23 -8L29 -8L29 -2L34 0L29 2L29 8L23 8L19 14L14 10L11 13Q3 13 0 0Z', '#86B07F', 2.2) + path('M3 0L28 0M12 0L17 -8M12 0L17 8', 'none', 1.3, 'opacity=".5"'), s, a)).join(''),
     leaf(64, 112, 34, 15, -8, C.leafD) + leaf(64, 112, 34, 15, 188, C.leafD) + leaf(64, 112, 32, 14, -55) + leaf(64, 112, 32, 14, 235) + leaf(64, 110, 30, 14, -92) + [[46, 84], [82, 86]].map(([x, y]) => path(scallop(x, y, 9, 9, 5, .5), '#FFFDF8', 2) + el(x, y, 4, 4, C.butterD, 1.6)).join(''),
     leaf(64, 108, 48, 19, -20, C.leafD) + leaf(64, 108, 48, 19, 200, C.leafD) + leaf(64, 104, 44, 18, -58) + leaf(64, 104, 44, 18, 238) + leaf(64, 100, 42, 17, -92) + strawberry(36, 88, .95, 12) + strawberry(93, 88, .95, -12) + strawberry(64, 88, 1.22),
   ],
   peony: [
-    path('M64 116Q56 104 60 96Q66 100 64 116Z', C.blushD, 2.2) + leaf(64, 115, 18, 8, -25) + leaf(64, 115, 18, 8, 205),
+    // peony: red shoot with two feathered leaves
+    [[-38, C.leaf], [218, C.leafD]].map(([a, c]) => at(64, 114, path('M0 0L40 0', 'none', 3) + [[10, 9], [20, 11], [30, 9]].map(([x, l]) => leaf(x, 0, l + 5, 5, -58, c, 1.8) + leaf(x, 0, l + 5, 5, 58, c, 1.8)).join('') + leaf(37, 0, 14, 6, 0, c, 1.8), 1, a)).join('') + path('M64 118Q54 100 64 82Q74 100 64 118Z', C.blushD, 2.2) + path('M64 114Q60 100 64 90', 'none', 1.6, 'opacity=".6"', C.cream),
     stem(64, 118, 64, 84) + leaf(64, 112, 36, 13, -24) + leaf(64, 112, 36, 13, 204, C.leafD) + el(64, 74, 18, 19, C.blush) + path('M64 56Q54 72 64 92Q74 72 64 56Z', '#F9C9CF', 1.9) + path('M47 82Q64 98 81 82Q78 96 64 96Q50 96 47 82Z', C.leaf, 2.2),
     stem(64, 118, 64, 84) + leaf(64, 110, 46, 17, -12) + leaf(64, 110, 46, 17, 192, C.leafD) + leaf(64, 106, 44, 15, -42) + leaf(64, 106, 44, 15, 222, C.leafD) + peony(64, 58, 1.28),
   ],
