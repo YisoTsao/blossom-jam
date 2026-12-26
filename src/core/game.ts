@@ -1,5 +1,6 @@
 import { BAL, CROPS, CUSTOMERS, DECOR, MOODS, RECIPES, basePrice, crop, customer, decorItem, featuredMood, orderPrice, ordersForDay, recipe } from './data'
 import { emptyStats } from './save'
+import { TOWN, Town } from './town'
 import type { DecorSlot, GameEvent, Mood, Order, Product, Recipe, SaveState, StationId } from './types'
 
 export type Stage = 'empty' | 'sprout' | 'bud' | 'ripe'
@@ -13,10 +14,13 @@ export class Game {
   private now = () => this.pausedAt ?? this.real()
   private random: () => number
   private today: () => string
+  private growing = false
+  readonly town: Town
   constructor(public s: SaveState, o: GameOptions) {
     this.real = o.now
     this.random = o.random ?? Math.random
     this.today = o.today ?? (() => { const d = new Date(o.now()); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` })
+    this.town = new Town(this, this.random)
   }
   on(f: (e: GameEvent) => void) { this.listeners.push(f); return () => { this.listeners = this.listeners.filter((x) => x !== f) } }
   private emit(e: GameEvent) { for (const f of [...this.listeners]) f(e) }
@@ -24,16 +28,18 @@ export class Game {
 
   // ---- pause: growth, crafting, patience and combo all stand still while a panel is open ----
   get isPaused() { return this.pausedAt !== null }
-  setPaused(on: boolean) {
-    if (on === this.isPaused) return
-    if (on) this.pausedAt = this.real(); else { this.settle(); this.pausedAt = null }
+  /** growing: the player is elsewhere in town. Guests and the combo wait, but crops and crafts carry on. */
+  setPaused(on: boolean, growing = false) {
+    if (on === this.isPaused && growing === this.growing) return
+    if (this.isPaused) { this.settle(); this.pausedAt = null }
+    if (on) this.pausedAt = this.real()
+    this.growing = on && growing
   }
   /** Moves every running timer past the time spent paused, so the state is safe to save at any moment. */
   settle() {
     if (this.pausedAt === null) return
     const ms = this.real() - this.pausedAt, s = this.s; this.pausedAt += ms
-    for (const p of s.plots) if (p.crop) p.plantedAt += ms
-    for (const j of [...s.jobs.bench, ...s.jobs.pot]) if (j) j.startedAt += ms
+    if (!this.growing) { for (const p of s.plots) if (p.crop) p.plantedAt += ms; for (const j of [...s.jobs.bench, ...s.jobs.pot]) if (j) j.startedAt += ms }
     for (const o of s.orders) if (o?.arrivedAt !== undefined) o.arrivedAt += ms
     s.lastDeliverAt += ms
   }
@@ -46,8 +52,9 @@ export class Game {
   get featured() { return featuredMood(this.s.day) }
   progress(i: number) { const p = this.s.plots[i]; return p.crop ? Math.min(1, Math.max(0, (this.now() - p.plantedAt) / p.growMs)) : 0 }
   stage(i: number): Stage { if (!this.s.plots[i].crop) return 'empty'; const k = this.progress(i); return k >= 1 ? 'ripe' : k >= 0.4 ? 'bud' : 'sprout' }
-  jobProgress(st: StationId, slot: number) { const j = this.s.jobs[st][slot]; return j ? Math.min(1, Math.max(0, (this.now() - j.startedAt) / (recipe(j.recipe).craftSec * 1000))) : 0 }
-  jobLeft(st: StationId, slot: number) { const j = this.s.jobs[st][slot]; return j ? Math.max(0, recipe(j.recipe).craftSec - (this.now() - j.startedAt) / 1000) : 0 }
+  private craftSec(id: string) { return recipe(id).craftSec * (1 - this.town.perk('mill')) }
+  jobProgress(st: StationId, slot: number) { const j = this.s.jobs[st][slot]; return j ? Math.min(1, Math.max(0, (this.now() - j.startedAt) / (this.craftSec(j.recipe) * 1000))) : 0 }
+  jobLeft(st: StationId, slot: number) { const j = this.s.jobs[st][slot]; return j ? Math.max(0, this.craftSec(j.recipe) - (this.now() - j.startedAt) / 1000) : 0 }
   canCraft(r: Recipe) { return Object.entries(r.inputs).every(([k, n]) => (this.s.inventory[k] ?? 0) >= n) }
   friendshipStep(id: string) { const f = this.s.friendship[id] ?? 0; return BAL.friendshipSteps.filter((n) => f >= n).length }
   completeTheme(): string | null {
@@ -63,7 +70,7 @@ export class Game {
     if (this.s.coins < c.seed) this.rescue()
     if (this.s.coins < c.seed) return this.block('seed', id)
     this.s.coins -= c.seed; this.s.stats.seeds += c.seed
-    p.crop = id; p.last = id; p.plantedAt = this.now(); p.growMs = c.growSec * 1000 * (this.s.sprinkler ? BAL.sprinklerGrowth : 1)
+    p.crop = id; p.last = id; p.plantedAt = this.now(); p.growMs = c.growSec * 1000 * (1 - this.town.perk('fountain')) * (this.s.sprinkler ? BAL.sprinklerGrowth : 1)
     this.emit({ type: 'planted', plot: i, crop: id, cost: c.seed })
     return true
   }
@@ -194,8 +201,8 @@ export class Game {
   /** Seconds until the first and the second heart run out. */
   patienceTimes(o: Order): [number, number] {
     const need = o.kind === 'mood' ? null : o.kind === 'big' ? o.items! : [o.recipe!]
-    const fast = need ? BAL.patienceBase + Math.max(...need.flatMap((r) => Object.keys(recipe(r).inputs)).map((c) => crop(c).growSec)) : BAL.patienceMood
-    return [fast, fast * BAL.patienceSlow]
+    const fast = need ? BAL.patienceBase + Math.max(...need.flatMap((r) => Object.keys(recipe(r).inputs)).map((c) => crop(c).growSec)) : BAL.patienceMood, more = 1 + this.town.perk('cafe')
+    return [fast * more, fast * more * BAL.patienceSlow]
   }
   /** tier 0, 1 or 2 indexes BAL.patienceBonus; hearts runs from 2 down to 0 for the display. Nobody ever leaves. */
   patience(o: Order) {
@@ -208,11 +215,14 @@ export class Game {
     const left = this.s.streak ? Math.max(0, BAL.comboSec - (this.now() - this.s.lastDeliverAt) / 1000) : 0, n = left > 0 ? this.s.streak : 0
     return { n, left, mult: Math.min(BAL.comboMax, 1 + BAL.comboStep * n) }
   }
+  /** The bakery plus one stamp for every finished season. */
+  get townBonus() { return 1 + this.town.perk('bakery') + TOWN.seasonBonus * this.s.town.season }
   quote(o: Order, p: Product) {
     const right = o.kind === 'mood' && recipe(p.recipe).moods.includes(o.mood!)
     const full = right || (o.kind === 'item' && p.tier === o.tier)
     const featured = !!this.featured && (o.mood ?? null) === this.featured && right
-    const base = o.kind === 'big' ? o.items!.reduce((a, r) => a + orderPrice(r, 1), 0) : full ? orderPrice(p.recipe, p.tier) : basePrice(p.recipe, p.tier)
+    const plain = o.kind === 'big' ? o.items!.reduce((a, r) => a + orderPrice(r, 1), 0) : full ? orderPrice(p.recipe, p.tier) : basePrice(p.recipe, p.tier)
+    const base = Math.floor(plain * this.townBonus + 1e-6)
     const coins = Math.floor(base * (1 + this.patience(o).bonus) * this.combo.mult + 1e-6)
     return { result: (o.kind === 'mood' ? (right ? 'right' : 'other') : 'exact') as 'exact' | 'right' | 'other', base, coins, tip: coins - base, hearts: (o.kind === 'big' ? BAL.bigOrderHearts : right ? 2 : 1) * (featured ? 2 : 1), featured }
   }

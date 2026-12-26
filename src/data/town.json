@@ -1,0 +1,23 @@
+{
+  "lots": [
+    { "id": "bakery", "perk": 0.04 },
+    { "id": "post", "perk": 2 },
+    { "id": "cafe", "perk": 0.12 },
+    { "id": "fountain", "perk": 0.05 },
+    { "id": "mill", "perk": 0.08 }
+  ],
+  "levelCoins": [150, 400, 900], "levelPetals": [6, 12, 20],
+  "seasonCoins": 0.7, "seasonPetals": 0.15, "seasonBonus": 0.1,
+  "petalsPerDay": 3, "openAfterOrders": 3,
+  "powerDew": 3, "festivalDew": 5,
+  "dropPetalEvery": 100, "blocksPetalEvery": 120,
+  "quests": [
+    { "kind": "deliver", "base": 6, "grow": 2, "petals": 4 },
+    { "kind": "harvest", "base": 20, "grow": 6, "petals": 4 },
+    { "kind": "dropTier", "base": 6, "grow": 1, "max": 9, "petals": 5 },
+    { "kind": "dropScore", "base": 600, "grow": 200, "petals": 5 },
+    { "kind": "lines", "base": 8, "grow": 3, "petals": 5 },
+    { "kind": "blocksScore", "base": 500, "grow": 200, "petals": 5 },
+    { "kind": "craft", "base": 8, "grow": 2, "petals": 4 }
+  ]
+}

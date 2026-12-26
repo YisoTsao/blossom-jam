@@ -1,3 +1,4 @@
+import type { TownState } from './town'
 export type Mood = 'cheer' | 'thanks' | 'blessing' | 'love' | 'calm' | 'miss'
 export type StationId = 'bench' | 'pot'
 export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground'
@@ -54,6 +55,8 @@ export interface SaveState {
   tutorial: number
   settings: Settings
   lastSeenAt: number
+  /** Added in version 3: the town map, its two games and the seasons. */
+  town: TownState
 }
 export type GameEvent =
   | { type: 'planted'; plot: number; crop: string; cost: number }

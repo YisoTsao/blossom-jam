@@ -1,6 +1,6 @@
 {
   "name": "blossom-and-jam",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && vite build --mode single",
     "acceptance": "node tests/acceptance.mjs",
-    "e2e": "node tests/e2e.mjs"
+    "e2e": "node tests/e2e.mjs",
+    "e2e:town": "node tests/town.mjs"
   },
   "dependencies": {
     "phaser": "4.3.0"

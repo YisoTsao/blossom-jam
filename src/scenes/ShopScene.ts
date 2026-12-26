@@ -1,10 +1,11 @@
 import Phaser from 'phaser'
-import { ART, bgImage, frameOf, framesOnPage, pages } from '../assets'
+import { ART, back, frameOf, framesOnPage, pages } from '../assets'
 import type { Sound } from '../audio'
 import { BAL, decorItem } from '../core/data'
 import type { Game } from '../core/game'
 import type { GameEvent, Order, StationId } from '../core/types'
 import { locale, t } from '../i18n'
+import { seasonAir, shopBack } from './base'
 import { Particles } from './particles'
 import { BUBBLE_Y, COUNTER_Y, H, W, custX, customerAt, jobPos, plotAt, plotX, plotY, seedX, SEED_Y, slotAt, slotX, slotY, stationX } from './layout'
 
@@ -14,6 +15,7 @@ export interface SceneDeps { core: Game; sound: Sound; now: () => number; ui: Sc
 export interface SceneUI {
   seed(): string
   paused(): boolean
+  screen: string
   pickFor(slot: number): void
   sellButton(shelf: number | null): void
   hintFor(o: Order): void
@@ -112,6 +114,10 @@ export class ShopScene extends Phaser.Scene {
   get core() { return this.d.core }
   get calm() { return this.core.s.settings.reducedMotion }
 
+  private backdrop!: Img; private airAt = 0
+  /** The stall wears the season the town is in. */
+  showSeason() { const n = shopBack(this.core.s.town.season); if (!this.textures.exists(n)) this.textures.addImage(n, back(n)); this.backdrop.setTexture(n).setDisplaySize(W, H) }
+
   // ---- helpers ----
   private key(name: string) { const hc = this.core.s.settings.highContrast && frameOf(name + '_hc') ? name + '_hc' : name; return hc }
   img(x: number, y: number, name: string, s = 1) { const n = this.key(name), f = frameOf(n)!; return this.add.image(x, y, 'a' + f.page, n).setScale(s / ART) }
@@ -132,10 +138,9 @@ export class ShopScene extends Phaser.Scene {
   }
 
   create() {
-    this.textures.addImage('bg', bgImage)
     pages.forEach((im, i) => { const tx = this.textures.addImage('a' + i, im)!; for (const [n, [x, y, w, h]] of framesOnPage(i)) tx.add(n, 0, x, y, w, h) })
     this.cameras.main.setOrigin(0, 0)
-    this.add.image(0, 0, 'bg').setOrigin(0).setDisplaySize(W, H).setDepth(D.bg)
+    this.backdrop = this.add.image(0, 0, '__DEFAULT').setOrigin(0).setDepth(D.bg); this.showSeason()
     for (let i = 0; i < 2; i++) this.clouds.push(this.img(200 + i * 700, 300 + i * 160, 'fx_cloud', 2.2).setAlpha(0.13).setDepth(D.prop + 5))
     for (let i = 0; i < 12; i++) {
       const x = plotX(i), y = plotY(i)
@@ -272,8 +277,8 @@ export class ShopScene extends Phaser.Scene {
   private bindInput() {
     const cv = this.game.canvas; let id = -1
     const pos = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H } }
-    cv.addEventListener('pointerdown', (e) => { if (id !== -1 || e.button > 0) return; id = e.pointerId; try { cv.setPointerCapture(id) } catch { /* synthetic pointer */ } this.d.ui.tapped(); const p = pos(e); this.down(p.x, p.y) })
-    cv.addEventListener('pointermove', (e) => { const p = pos(e); if (e.pointerId === id) this.move(p.x, p.y); else if (e.pointerType === 'mouse') cv.style.cursor = this.hot(p.x, p.y) ? 'pointer' : 'default' })
+    cv.addEventListener('pointerdown', (e) => { if (this.d.ui.screen !== 'shop' || id !== -1 || e.button > 0) return; id = e.pointerId; try { cv.setPointerCapture(id) } catch { /* synthetic pointer */ } this.d.ui.tapped(); const p = pos(e); this.down(p.x, p.y) })
+    cv.addEventListener('pointermove', (e) => { if (this.d.ui.screen !== 'shop') return; const p = pos(e); if (e.pointerId === id) this.move(p.x, p.y); else if (e.pointerType === 'mouse') cv.style.cursor = this.hot(p.x, p.y) ? 'pointer' : 'default' })
     const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; const p = pos(e); this.up(p.x, p.y, e.type === 'pointercancel') }
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end)
   }
@@ -403,6 +408,7 @@ export class ShopScene extends Phaser.Scene {
     const lit = this.tone === 'night' || this.tone === 'closing'
     this.flies.forEach((f, i) => { const a = this.tone === 'night' ? 0.5 + 0.5 * Math.sin(now * 1.7 + i * 2) : 0; f.alpha += (a - f.alpha) * dt * 2; if (!calm && lit) { f.x += Math.sin(now * 0.6 + i) * dt * 16; f.y += Math.cos(now * 0.5 + i * 2) * dt * 13 } })
     if (core.s.day === BAL.festivalDay && !calm && time > this.petalAt) { this.petalAt = time + 320; this.fx.emit('fx_petal', Math.random() * W, 40, { speed: 20, vx: 26, g: 24, life: 4, s: 0.8 }) }
+    if (core.s.town.season % 4 && !calm && time > this.airAt) { this.airAt = time + 520; seasonAir(this.fx, core.town.seasonIndex) }
     this.fx.update(dt)
     if (this.active() && time > this.nextSpawn) { const free = core.s.orders.indexOf(null); if (free >= 0 && !this.cust[free]?.leaving && core.spawnOrder()) this.nextSpawn = time + 1100 }
     this.cust.forEach((v, i) => { if (v?.leaving && !v.c.active) this.cust[i] = null })

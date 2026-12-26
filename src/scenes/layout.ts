@@ -12,3 +12,6 @@ export const stationX = { bench: 1090, pot: 1205 } as const
 export const jobPos = (st: 'bench' | 'pot', slot: number, cap: number) => ({ x: stationX[st] + (cap > 1 ? (slot ? 27 : -27) : 0), y: 459 })
 export const seedX = (i: number) => 68 + i * 90, SEED_Y = 652, AGAIN_X = 600
 export const recipeX = (i: number) => 694 + i * 75.6, RECIPE_Y = 656
+export const SPOT = { mill: [150, 352], post: [420, 352], bakery: [692, 352], cafe: [962, 352], board: [1180, 330], shop: [172, 636], fountain: [470, 636], kitchen: [770, 636], greenhouse: [1086, 636] } as const
+export const GRID = { x: 384, y: 112, cell: 64 }
+export const HAND = { x: 1092, y: [196, 368, 540], w: 280, h: 164, k: 0.5 }

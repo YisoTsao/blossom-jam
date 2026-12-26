@@ -5,9 +5,10 @@ import * as plants from './art/plants.mjs'
 import * as cast from './art/cast.mjs'
 import * as shop from './art/shop.mjs'
 import * as ui from './art/ui.mjs'
+import * as town from './art/town.mjs'
 const only = process.argv[2]
 const SCALE = 1.75, MAX = 2048, PAD = 3
-const all = [plants, cast, shop, ui].flatMap((m) => Object.entries(m).filter(([, v]) => Array.isArray(v) && v[0]?.svg).flatMap(([, v]) => v))
+const all = [plants, cast, shop, ui, town].flatMap((m) => Object.entries(m).filter(([, v]) => Array.isArray(v) && v[0]?.svg).flatMap(([, v]) => v))
 const jobs = all.flatMap((s) => [{ ...s, src: s.svg(false) }, ...(s.hc ? [{ ...s, name: s.name + '_hc', src: s.svg(true) }] : [])])
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' })
 const page = await browser.newPage()
