@@ -83,7 +83,7 @@ class CustomerView {
     if (!sc.calm) sc.tweens.add({ targets: this.c, y: COUNTER_Y - (pose === 'happy' ? 20 : 7), duration: 170, yoyo: true, repeat: pose === 'happy' ? 1 : 0, ease: 'Sine.Out' })
     sc.tweens.add({ targets: this.c, y: COUNTER_Y + 190, delay: 1050, duration: 420, ease: 'Back.In', onComplete: () => this.destroy() })
   }
-  shake() { this.sc.tweens.add({ targets: this.bubble, x: this.bubble.x + 9, duration: 55, yoyo: true, repeat: 3, onComplete: () => this.bubble.setX(custX(this.slot)) }) }
+  shake() { this.sc.tweens.add({ targets: this.bubble, x: this.bubble.x + 9, duration: 55, yoyo: true, repeat: 3, onComplete: () => this.bubble.active && this.bubble.setX(custX(this.slot)) }) }
   destroy() { this.c.destroy(); this.bubble.destroy() }
 }
 
@@ -241,7 +241,7 @@ export class ShopScene extends Phaser.Scene {
         if (this.drag) f.setPosition(this.drag.img.x, this.drag.img.y)
         this.syncShelf()
         this.tweens.add({ targets: f, x, y: 330, duration: 240, ease: 'Sine.Out', onComplete: () => {
-          f.destroy(); v?.react(right ? 'happy' : 'thanks'); sound.deliver(e.result === 'right'); this.d.sound.voice(e.order.customer)
+          f.destroy(); if (v?.c.active) v.react(right ? 'happy' : 'thanks'); sound.deliver(e.result === 'right'); this.d.sound.voice(e.order.customer)
           this.coins(x, 320, Math.min(8, 3 + Math.floor(e.coins / 20)))
           for (let i = 0; i < Math.min(4, e.hearts); i++) this.time.delayedCall(i * 90, () => this.fly('ui_heart', x - 20 + i * 14, 290, 190, 34, 0.7))
           this.fx.emit('fx_heart', x, 280, { n: e.result === 'right' ? 10 : 4, speed: 90, up: 60, life: 1, s: 0.8 })

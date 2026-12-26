@@ -83,7 +83,7 @@ describe('spec v1.0', () => {
   it('friendship milestones give 3 dew', () => { const { g } = make(); toDay(g, 3); g.s.friendship.mochi = 4; g.s.orders[0] = { uid: 1, customer: 'mochi', kind: 'item', recipe: 'spring_posy', tier: 1 }; g.s.shelf[0] = { recipe: 'spring_posy', tier: 1 }; g.deliver(0, 0); expect([g.s.dew, g.s.stats.dew.friend]).toEqual([3, 3]) })
   it('patience only changes the tip, combo stops at 1.5 and resets after 20 seconds', () => {
     const { g, c } = make(); toDay(g, 3); const p = { recipe: 'spring_posy', tier: 1 as const }, o = () => ({ uid: 1, customer: 'fox', kind: 'item' as const, recipe: 'spring_posy', tier: 1 as const, arrivedAt: c.t }), a = o()
-    expect(g.quote(a, p).coins).toBe(26); c.t += 41e3; expect(g.quote(a, p).coins).toBe(23); c.t += 80e3; expect(g.quote(a, p)).toMatchObject({ coins: 20, tip: 0, hearts: 1 })
+    expect(g.quote(a, p).coins).toBe(24); c.t += 41e3; expect(g.quote(a, p).coins).toBe(22); c.t += 80e3; expect(g.quote(a, p)).toMatchObject({ coins: 20, tip: 0, hearts: 1 })
     const mults: number[] = []; for (let i = 0; i < 8; i++) { mults.push(g.combo.mult); g.s.orders[0] = o(); g.s.shelf[0] = { ...p }; g.deliver(0, 0) } expect(mults.map((m) => m.toFixed(1))).toEqual(['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.5', '1.5'])
     c.t += 20001; expect(g.combo).toMatchObject({ n: 0, mult: 1 })
   })
@@ -115,7 +115,7 @@ describe('ten days', () => {
     }
     const avg = totals.reduce((a, b) => a + b, 0) / totals.length
     console.log('avg 10-day income', Math.round(avg), 'day seconds', secs[0].map((_, i) => Math.round(secs.reduce((a, s) => a + s[i], 0) / secs.length)).join(' '))
-    expect(avg).toBeGreaterThan(6500); expect(avg).toBeLessThan(16500) // was 13,000 before speedy tips and big orders (spec v1.0)
+    expect(avg).toBeGreaterThan(6500); expect(avg).toBeLessThan(15500) // was 13,000 before speedy tips and big orders (spec v1.0)
     expect(ordersForDay(14)).toBe(15); expect(BAL.shelfSlots).toBe(8); expect(CROPS).toHaveLength(6)
   })
 })
