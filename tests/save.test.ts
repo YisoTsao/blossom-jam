@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/core/game'
 import { newGame, parseSave } from '../src/core/save'
-import type { SaveV4 } from '../src/core/types'
+import type { SaveV5 } from '../src/core/types'
 import type { Read, Storage } from '../src/platform'
 import { DAILY, DAMAGED, KEY, OLD_KEY, OTHER, Store } from '../src/store'
 import { playDay } from './bot'
 
 const file = (n: string) => readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url), 'utf8')
-const ok = (text: string, now: number): SaveV4 => { const p = parseSave(text, now); if (p.state !== 'ok') throw new Error(p.state); return p.save }
+const ok = (text: string, now: number): SaveV5 => { const p = parseSave(text, now); if (p.state !== 'ok') throw new Error(p.state); return p.save }
 class Disk implements Storage {
   data = new Map<string, string>(); down = false; full = false; drop = false; writes: string[] = []
   read(k: string): Read { return this.down ? { ok: false } : { ok: true, value: this.data.get(k) ?? null } }
@@ -43,7 +43,7 @@ describe('Q12 storage', () => {
   it('first visit, then goes on where it was', () => { const d = new Disk(), s = new Store(d, () => NOW); expect(s.load().state).toBe('new'); const a = g(); a.earn(5); expect(s.save(a.save)).toBe(true); const l = new Store(d, () => NOW).load(); expect(l.state).toBe('ok'); expect(l.save).toEqual(a.save) })
   it('an old save is read, moved to its own key and left alone', () => { const d = new Disk(), text = file('v3-day17-closing'); d.data.set(OLD_KEY, text); const s = new Store(d, () => NOW), l = s.load(); expect(l).toMatchObject({ state: 'updated', from: 3 }); expect(s.save(l.save!)).toBe(true); expect(d.data.get(OLD_KEY)).toBe(text); expect(new Store(d, () => NOW).load().state).toBe('ok') })
   it('storage that can not be read is never written', () => { const d = new Disk(); d.data.set(KEY, 'x'); d.down = true; const s = new Store(d, () => NOW); expect(s.load().state).toBe('unavailable'); expect(s.save(g().save)).toBe(false); s.practice(); d.down = false; expect(s.save(g().save)).toBe(false); expect(d.writes).toEqual([]) })
-  it('a save from a newer version is never touched', () => { const d = new Disk(), t = '{"revision":9,"version":5,"x":1}'; d.data.set(KEY, t); const s = new Store(d, () => NOW); expect(s.load().state).toBe('future'); expect(s.save(g().save)).toBe(false); expect(d.data.get(KEY)).toBe(t) })
+  it('a save from a newer version is never touched', () => { const d = new Disk(), t = '{"revision":9,"version":6,"x":1}'; d.data.set(KEY, t); const s = new Store(d, () => NOW); expect(s.load().state).toBe('future'); expect(s.save(g().save)).toBe(false); expect(d.data.get(KEY)).toBe(t) })
   it('a damaged save is put aside before starting over, and the daily copy is offered', () => {
     const d = new Disk(), s = new Store(d, () => NOW); s.load(); const a = g(); a.earn(70); s.save(a.save); s.backup(a.save); d.data.set(KEY, '{"revision":4,"version":4,"ru'); const t = new Store(d, () => NOW), l = t.load()
     expect(l.state).toBe('damaged'); expect(l.backup!.run.coins).toBe(110); expect(t.save(a.save)).toBe(false); const r = t.recover(l.backup!)!; expect(d.data.get(DAMAGED)).toContain('"ru'); expect(t.save(r)).toBe(true); expect(new Store(d, () => NOW).load().save!.run.coins).toBe(110)

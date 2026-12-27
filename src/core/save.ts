@@ -1,9 +1,9 @@
 import { BAL, CROPS, CUSTOMERS, DECOR, RECIPES, STATIONS, ordersForDay, recipe } from './data'
 import { mix } from './rng'
 import { LOTS, festivalGoal, newTown, readTown, type LotId } from './town'
-import type { DayStats, Job, Order, Product, RunState, SaveV4, Settings, StationId } from './types'
-export const SAVE_VERSION = 4
-export const emptyStats = (): DayStats => ({ income: 0, orders: 0, tips: 0, seeds: 0, petals: 0, guests: {}, dew: { orders: 0, friend: 0, swipe: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, tipTaken: false, bestCombo: 0 })
+import type { CoinSource, DayStats, Job, Order, Product, RunState, SaveV5, Settings, StationId } from './types'
+export const SAVE_VERSION = 5
+export const emptyStats = (from: number): DayStats => ({ from, coins: {}, petal: {}, income: 0, orders: 0, tips: 0, seeds: 0, petals: 0, guests: {}, dew: { orders: 0, friend: 0, swipe: 0, away: 0, fest: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, tipTaken: false, bestCombo: 0 })
 export const defaultSettings = (): Settings => ({ music: 0.6, sfx: 0.9, reducedMotion: false, highContrast: false, locale: null })
 
 export function newRun(seed: number): RunState {
@@ -15,10 +15,10 @@ export function newRun(seed: number): RunState {
     inventory: {}, bound: 0, shelf: Array(BAL.shelfSlots).fill(null), jobs: { bench: [], pot: [], tea: [] },
     orders: [null, null, null], nextUid: 1, friendship: {},
     decor: { owned: DECOR.filter((d) => d.price === 0 && !d.gift && d.season === undefined).map((d) => d.id), equipped: { awning: 'awning_pink', cloth: 'cloth_plain', lights: 'lights_plain', sign: 'sign_plain' } },
-    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', sprinkler: false, today: {}, paid: [], stats: emptyStats(), lastIncome: 0, tutorial: 0, town: newTown(),
+    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', sprinkler: false, today: {}, paid: [], stats: emptyStats(BAL.startCoins), lastIncome: 0, tutorial: 0, lastSeed: null, town: newTown(),
   }
 }
-export function newGame(now: number, seed = mix(now, now / 65536)): SaveV4 {
+export function newGame(now: number, seed = mix(now, now / 65536)): SaveV5 {
   const run = newRun(seed)
   return { revision: 0, version: SAVE_VERSION, savedAt: now, seenAt: now, run, opening: JSON.parse(JSON.stringify(run)), settings: defaultSettings(), externalClaims: [], legacy: {} }
 }
@@ -29,7 +29,7 @@ const int = (v: unknown, d = 0, min = 0) => Math.floor(num(v, d, min))
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const counts = (v: unknown) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).map(([k, n]) => [k, int(n)]).filter(([, n]) => (n as number) > 0)) as Record<string, number>
 const cropIds = new Set(CROPS.map((c) => c.id)), recipeIds = new Set(RECIPES.map((r) => r.id)), decorIds = new Set(DECOR.map((d) => d.id)), people = new Set(CUSTOMERS.map((c) => c.id))
-export type Parsed = { state: 'ok'; save: SaveV4; from: number } | { state: 'damaged' } | { state: 'future' }
+export type Parsed = { state: 'ok'; save: SaveV5; from: number } | { state: 'damaged' } | { state: 'future' }
 
 /** Reads any version. Never throws, never guesses: text that is not a save is reported, and the caller keeps the original. */
 export function parseSave(text: string, now: number): Parsed {
@@ -38,15 +38,17 @@ export function parseSave(text: string, now: number): Parsed {
   if (!isObj(raw) || typeof raw.version !== 'number') return { state: 'damaged' }
   if (raw.version > SAVE_VERSION) return { state: 'future' }
   try {
-    if (raw.version === 4) { if (!isObj(raw.run) || !Array.isArray(raw.run.plots)) return { state: 'damaged' }; return { state: 'ok', save: readV4(raw, now), from: 4 } }
+    if (raw.version >= 4) { if (!isObj(raw.run) || !Array.isArray(raw.run.plots)) return { state: 'damaged' }; return { state: 'ok', save: readNew(raw, now), from: raw.version } }
     return Array.isArray(raw.plots) ? { state: 'ok', save: fromOld(raw, now), from: raw.version } : { state: 'damaged' }
   } catch (e) { console.warn('save could not be read', e); return { state: 'damaged' } }
 }
-function readV4(raw: Raw, now: number): SaveV4 {
+/** Version 4 is the same shape without the day's ledger, which readStats adds. Its hints ended at step 7. */
+function readNew(raw: Raw, now: number): SaveV5 {
+  const read = (r: Raw) => { const run = readRun(r); if (raw.version === 4 && run.tutorial >= 7) run.tutorial = 9; return run }
   const st = isObj(raw.settings) ? raw.settings : {}, seen = Math.min(num(raw.seenAt, now), now)
   return {
-    revision: int(raw.revision), version: 4, savedAt: num(raw.savedAt, now), seenAt: seen, run: readRun(raw.run as Raw), opening: isObj(raw.opening) && Array.isArray(raw.opening.plots) ? readRun(raw.opening) : null,
-    settings: { ...defaultSettings(), ...st } as Settings, externalClaims: list(raw.externalClaims).filter((x): x is string => typeof x === 'string'), legacy: isObj(raw.legacy) ? raw.legacy as SaveV4['legacy'] : {},
+    revision: int(raw.revision), version: SAVE_VERSION, savedAt: num(raw.savedAt, now), seenAt: seen, run: read(raw.run as Raw), opening: isObj(raw.opening) && Array.isArray(raw.opening.plots) ? read(raw.opening) : null,
+    settings: { ...defaultSettings(), ...st } as Settings, externalClaims: list(raw.externalClaims).filter((x): x is string => typeof x === 'string'), legacy: isObj(raw.legacy) ? raw.legacy as SaveV5['legacy'] : {},
   }
 }
 const readOrder = (v: unknown): Order | null => {
@@ -56,10 +58,24 @@ const readOrder = (v: unknown): Order | null => {
   return o.kind === 'mood' ? (typeof o.mood === 'string' ? o : null) : o.kind === 'big' ? (o.items?.length === 2 && pair && o.items.every(known) ? o : null) : o.kind === 'gift' ? (known(o.recipe) && pair ? o : null) : o.kind === 'item' && known(o.recipe) ? o : null
 }
 const readShelf = (v: unknown) => Array.from({ length: BAL.shelfSlots }, (_, i) => { const p = list(v)[i]; return isObj(p) && recipeIds.has(p.recipe as string) ? { recipe: p.recipe as string, tier: p.tier === 2 ? 2 : 1, ...(p.bound ? { bound: true } : {}) } as Product : null })
+const signed = (v: unknown) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([, n]) => Number.isFinite(n) && n)) as Record<string, number>
+/** Before version 5 a day only knew its totals. What they can not explain is kept as "before", so the purse still adds up. */
+function readStats(raw: unknown, purse: number): DayStats {
+  const d = emptyStats(purse), st = { ...d, ...(isObj(raw) ? raw : {}) } as DayStats
+  const s: DayStats = { ...st, guests: counts(st.guests), dew: { ...d.dew, ...counts(st.dew) }, coins: signed(st.coins), petal: counts(st.petal), from: int(st.from) }
+  if (isObj(raw) && !isObj(raw.coins)) {
+    const orders = int(st.orders), tips = Math.min(orders, int(st.tips)), jar = st.tipTaken ? Math.floor(orders * BAL.tipShare) * (st.tipDoubled ? 2 : 1) : 0
+    s.coins = signed({ base: orders - tips, before: int(st.income) - orders + tips, tip: jar, seeds: -int(st.seeds) }); s.petal = counts({ before: st.petals })
+    s.from = purse - purseChange(s); if (s.from < 0) { s.coins.before = (s.coins.before ?? 0) + s.from; s.from = 0 }
+  }
+  return s
+}
+/** All coins that came in and went out today. */
+export const purseChange = (s: DayStats, only?: CoinSource[]) => Object.entries(s.coins).reduce((a, [k, n]) => a + (!only || only.includes(k as CoinSource) ? n : 0), 0)
 /** Fixes every field on its own, so one bad value never costs the rest. */
 function readRun(raw: Raw): RunState {
   const d = newRun(int(raw.seed, 1)), s = { ...d, ...raw } as RunState, time = num(raw.time, d.time)
-  const st = isObj(raw.stats) ? raw.stats as unknown as DayStats : d.stats, dec = isObj(raw.decor) ? raw.decor as unknown as RunState['decor'] : d.decor, cod = isObj(raw.codex) ? raw.codex as unknown as RunState['codex'] : d.codex
+  const dec = isObj(raw.decor) ? raw.decor as unknown as RunState['decor'] : d.decor, cod = isObj(raw.codex) ? raw.codex as unknown as RunState['codex'] : d.codex
   return {
     ...s, seed: num(raw.seed, 1, -Infinity), time, guest: num(raw.guest, 0), day: int(raw.day, 1, 1), phase: ['MORNING', 'SERVICE', 'CLOSING'].includes(raw.phase as string) ? s.phase : 'MORNING',
     ordersDone: int(raw.ordersDone), ordersSpawned: int(raw.ordersSpawned), coins: int(raw.coins), hearts: int(raw.hearts), dew: int(raw.dew), dewToday: int(raw.dewToday), nextUid: int(raw.nextUid, 1, 1), bound: int(raw.bound), lastIncome: int(raw.lastIncome), tutorial: int(raw.tutorial),
@@ -71,12 +87,13 @@ function readRun(raw: Raw): RunState {
     decor: { owned: [...new Set([...d.decor.owned, ...list(dec.owned) as string[]])], equipped: Object.fromEntries(Object.entries(dec.equipped ?? {}).filter(([, id]) => decorIds.has(id as string))) },
     codex: { crops: list(cod.crops) as string[], products: list(cod.products) as string[], stories: list(cod.stories) as string[], moods: list(cod.moods) as RunState['codex']['moods'] },
     stickers: counts(raw.stickers), wishDate: String(raw.wishDate ?? ''), sprinkler: !!raw.sprinkler, today: isObj(raw.today) ? raw.today : {}, paid: list(raw.paid).filter((x): x is string => typeof x === 'string'),
-    stats: { ...d.stats, ...st, guests: counts(st.guests), dew: { ...d.stats.dew, ...st.dew } }, town: readTown(raw.town),
+    lastSeed: cropIds.has(raw.lastSeed as string) ? raw.lastSeed as string : null,
+    stats: readStats(raw.stats, int(raw.coins)), town: readTown(raw.town),
   }
 }
 
 /** Versions 1 to 3 kept everything in one flat object with wall-clock times. Nothing a player owned gets smaller here. */
-function fromOld(raw: Raw, now: number): SaveV4 {
+function fromOld(raw: Raw, now: number): SaveV5 {
   const v = raw.version as number, save = newGame(now, mix(int(raw.coins), int(raw.day), int(raw.hearts), 17)), seen = Math.min(num(raw.lastSeenAt, now), now)
   const st = (isObj(raw.stats) ? raw.stats : {}) as Record<string, any>, day = int(raw.day, 1, 1), phase = raw.phase as string
   // Version 1 only logged the three regulars. On day one the missing guest is always the hamster.

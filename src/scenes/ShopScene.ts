@@ -16,7 +16,7 @@ const cropFit = (i: Img) => { const tall = i.frame.height / ART > 100; i.setOrig
 
 class CustomerView {
   c: Phaser.GameObjects.Container; body: Img; bubble: Phaser.GameObjects.Container; base = Math.random() * 6; leaving = false; kids: Img[] = []
-  private hearts: Img[] = []
+  private hearts: Img[] = []; private percent: Phaser.GameObjects.Text | null = null
   constructor(private sc: ShopScene, public slot: number, public order: Order) {
     const x = custX(slot)
     this.body = sc.img(0, 0, `cust_${order.customer}_walk`, GUEST).setOrigin(0.5, 1).setFlipX(true)
@@ -33,16 +33,17 @@ class CustomerView {
     const box = (grow: number, col: number) => { g.fillStyle(col).fillRoundedRect(-w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, 24 + grow).fillTriangle(-10 - grow, h / 2 - 1, 10 + grow, h / 2 - 1, 0, h / 2 + 11 + grow * 1.5) }
     g.fillStyle(0x8a5a5e, 0.16).fillRoundedRect(-w / 2 + 3, -h / 2 + 6, w, h, 24); box(2.4, 0x715b52); box(0, o.wish ? 0xfff3cf : 0xfff9f0)
     const text = (tx: number, ty: number, s: string, size = 25) => list.push(sc.label(tx, ty, s, 90, size, 1))
-    if (o.kind === 'item') { list.push(sc.img(-22, -4, `prod_${o.recipe}_1`, 0.52)); text(29, -2, '×1') }
+    if (o.kind === 'item') { list.push(sc.img(-22, -9, `prod_${o.recipe}_1`, 0.52)); text(29, -2, '×1') }
     else if (o.kind === 'gift') { const n = o.got!.filter(Boolean).length; list.push(sc.img(-22, -4, `prod_${o.recipe}_${n ? 1 : 2}`, 0.52)); text(30, -2, n ? '×1' : '×2') }
     else if (o.kind === 'big') o.items!.forEach((r, i) => { const px = i ? 27 : -27; list.push(sc.img(px, -3, `prod_${r}_1`, 0.46).setAlpha(o.got![i] ? 0.35 : 1)); if (o.got![i]) list.push(sc.img(px + 12, 10, 'ui_check', 0.46)) })
     else { list.push(sc.img(-22, -4, 'mood_' + o.mood, 0.74)); text(24, -2, '…?', 26) }
     if (o.wish) list.push(sc.img(w / 2 - 8, -h / 2 + 4, 'ui_star', 0.52))
-    this.hearts = [0, 1].map((i) => { const px = -11 + i * 22, back = sc.img(px, h / 2 - 9, 'ui_heart', 0.3).setAlpha(0.2), front = sc.img(px, h / 2 - 9, 'ui_heart', 0.3); if (o.first) { back.setVisible(false); front.setVisible(false) } list.push(back, front); return front })
+    this.hearts = [0, 1].map((i) => { const px = (o.first ? -11 : -33) + i * 21, back = sc.img(px, h / 2 - 9, 'ui_heart', 0.3).setAlpha(0.2), front = sc.img(px, h / 2 - 9, 'ui_heart', 0.3); if (o.first) { back.setVisible(false); front.setVisible(false) } list.push(back, front); return front })
+    this.percent = null; if (!o.first) { this.percent = sc.label(26, h / 2 - 9, '100%', 70, 21, 1); list.push(this.percent) }
     return sc.add.container(x, BUBBLE_Y, list)
   }
   refresh() { const s = this.bubble.scale; this.bubble.destroy(); this.bubble = this.makeBubble(custX(this.slot)).setScale(s || 1).setDepth(D.bubble + this.slot) }
-  showPatience(hearts: number) { if (this.order.first) return; this.hearts.forEach((h, i) => { const k = Math.min(1, Math.max(0, hearts - i)); h.setVisible(k > 0).setCrop(0, 0, h.frame.width * k, h.frame.height) }) }
+  showPatience(hearts: number) { if (this.order.first) return; this.hearts.forEach((h, i) => { const k = Math.min(1, Math.max(0, hearts - i)); h.setVisible(k > 0).setCrop(0, 0, h.frame.width * k, h.frame.height) }); const s = Math.ceil(hearts * 50) + '%', p = this.percent; if (p && p.text !== s) p.setText(s).setColor(hearts > 1 ? INK : '#A8485F') }
   react() {
     this.leaving = true; const sc = this.sc; this.pose('happy')
     sc.tweens.add({ targets: this.bubble, scale: 0, duration: 160, ease: 'Back.In' })

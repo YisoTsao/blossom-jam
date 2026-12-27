@@ -61,7 +61,7 @@ export class Town {
   get t() { return this.g.s.town }
   private unlock() { if (!this.t.open && (this.g.s.day > 1 || this.g.s.ordersDone >= TOWN.openAfterOrders)) { this.t.open = true; this.emit({ type: 'opened' }) } }
   /** One gift of petals fills the purse and the season at the same time. */
-  gain(n: number, from: PetalSource) { if (n > 0) { this.t.petals += n; this.t.points += n; this.g.s.stats.petals += n; this.emit({ type: 'petals', amount: n, from }) } }
+  gain(n: number, from: PetalSource) { if (n > 0) { this.t.petals += n; this.t.points += n; this.g.s.stats.petals += n; this.g.s.stats.petal[from] = (this.g.s.stats.petal[from] ?? 0) + n; this.emit({ type: 'petals', amount: n, from }) } }
 
   // ---- seasons ----
   get seasonIndex() { return this.t.season % 4 }
@@ -92,8 +92,8 @@ export class Town {
     if (!g.once(`year/${this.year}/${SEASONS[this.seasonIndex]}/festival`)) return false
     this.use(o.recipe, o.count)
     const prize = DECOR.find((d) => d.season === this.seasonIndex && !g.s.decor.owned.includes(d.id))?.id ?? null
-    if (prize) g.s.decor.owned.push(prize); else g.s.dew += TOWN.festivalDew
-    g.s.dew += TOWN.festivalDew; this.t.season++; this.t.points = 0; this.t.total.festivals++
+    if (prize) g.s.decor.owned.push(prize); 
+    const dew = TOWN.festivalDew * (prize ? 1 : 2); g.s.dew += dew; g.s.stats.dew.fest += dew; this.t.season++; this.t.points = 0; this.t.total.festivals++
     g.s.paid = g.s.paid.filter((k) => !k.startsWith('year/') || k.startsWith(`year/${this.year}/`))
     this.emit({ type: 'season', season: this.t.season, decor: prize }); return true
   }
@@ -114,7 +114,7 @@ export class Town {
     const c = this.cost(l); if (!c || !this.t.open || this.lockedBy(l)) return false
     if (this.t.petals < c.petals) { this.emit({ type: 'poor', what: 'petals' }); return false }
     if (this.g.s.coins < c.coins) { this.emit({ type: 'poor', what: 'coins' }); return false }
-    this.g.s.coins -= c.coins; this.t.petals -= c.petals; this.t.lots[l]++
+    this.g.flow(-c.coins, 'repair'); this.t.petals -= c.petals; this.t.lots[l]++
     if (l === 'bakery' && !this.t.extra) this.newExtra()
     this.emit({ type: 'built', lot: l, level: this.t.lots[l] }); return true
   }
@@ -139,7 +139,7 @@ export class Town {
     if (!this.canMakeNow(gift)) { this.emit({ type: 'poor', what: 'gift' }); return false }
     if (!g.once('letter/' + l.id)) return false
     this.use(gift, 1); this.t.letters[l.id] = { gift, day: g.s.day }; if (l.id === l.who) this.t.letterDay = g.s.day + 1
-    const coins = priceOf(gift, 1); g.earn(coins)
+    const coins = priceOf(gift, 1); g.earn(coins, 'letter')
     this.emit({ type: 'answered', letter: l, gift, coins }); g.love(l.who, TOWN.storyHearts); this.gain(TOWN.letterPetals, 'letter'); return true
   }
   private newExtra() { const g = this.g, open = RECIPES.filter((r) => r.season === undefined && r.unlockDay <= g.s.day), r = rng(mix(g.s.seed, g.s.day, 77)); this.t.extra = { recipe: open[Math.floor(r() * open.length)].id, done: false } }
@@ -147,7 +147,7 @@ export class Town {
   fillExtra() {
     const x = this.t.extra; if (!x || x.done || !this.t.lots.bakery) return false
     if (!this.canMakeNow(x.recipe)) { this.emit({ type: 'poor', what: 'gift' }); return false }
-    this.use(x.recipe, 1); x.done = true; const coins = Math.round(priceOf(x.recipe, 1) * TOWN.extraBonus); this.g.earn(coins); this.emit({ type: 'extra', recipe: x.recipe, coins }); this.gain(TOWN.petalsPerOrder, 'order'); return true
+    this.use(x.recipe, 1); x.done = true; const coins = Math.round(priceOf(x.recipe, 1) * TOWN.extraBonus); this.g.earn(coins, 'bakery'); this.emit({ type: 'extra', recipe: x.recipe, coins }); this.gain(TOWN.petalsPerOrder, 'order'); return true
   }
 
   // ---- the day's small task. It pays by itself at closing time, so the board is never a chore ----

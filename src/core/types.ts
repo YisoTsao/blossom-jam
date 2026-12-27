@@ -1,4 +1,4 @@
-import type { TownState } from './town'
+import type { PetalSource, TownState } from './town'
 export type Mood = 'cheer' | 'thanks' | 'blessing' | 'love' | 'calm' | 'miss'
 export type StationId = 'bench' | 'pot' | 'tea'
 export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground' | 'mat'
@@ -24,8 +24,14 @@ export interface Order {
   /** The very first order never runs a patience clock and always pays the same. */
   first?: boolean
 }
-export interface DewLog { orders: number; friend: number; swipe: number }
-export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number }
+export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number }
+/** Every reason coins can move. base to combo are the parts of one payment; before is what an older save could not explain. */
+export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair'
+export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number
+  /** Coins when the day began. from plus everything in coins is always the purse. */
+  from: number; coins: Partial<Record<CoinSource, number>>
+  petal: Partial<Record<PetalSource | 'before', number>>
+}
 export interface Settings { music: number; sfx: number; reducedMotion: boolean; highContrast: boolean; locale: 'en' | 'zh' | null }
 /** Everything that "Restart Day" rolls back. */
 export interface RunState {
@@ -67,11 +73,13 @@ export interface RunState {
   stats: DayStats
   lastIncome: number
   tutorial: number
+  /** What the player last chose to plant by hand. New plots start with it. */
+  lastSeed: string | null
   town: TownState
 }
-export interface SaveV4 {
+export interface SaveV5 {
   revision: number
-  version: 4
+  version: 5
   savedAt: number
   /** Last moment the player was here, by the wall clock. Never moves backwards. */
   seenAt: number
@@ -84,7 +92,7 @@ export interface SaveV4 {
   /** What older versions knew and this one does not use, kept word for word. */
   legacy: { from?: number; stations?: StationId[]; lots?: Record<string, number>; seasons?: number; unknown?: Record<string, unknown> }
 }
-export type BlockReason = 'ingredients' | 'station' | 'shelf' | 'coins' | 'seed' | 'dew' | 'wait'
+export type BlockReason = 'ingredients' | 'station' | 'shelf' | 'coins' | 'seed' | 'dew' | 'wait' | 'growing'
 export type GameEvent =
   | { type: 'planted'; plot: number; crop: string; cost: number }
   | { type: 'harvested'; plot: number; crop: string; combo: number; amount: number }

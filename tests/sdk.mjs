@@ -4,7 +4,7 @@ const s = await serve('dist'), b = await launch(), r = report()
 try {
   const g = await open(b, s.url, { query: '&useLocalSdk=true', init: "window.sdkErrors=[]" }); await g.wait(1500)
   r.ok('SDK v3 本機模式載入', await g.eval(() => window.CrazyGames?.SDK?.environment === 'local'), await g.eval(() => window.CrazyGames?.SDK?.environment))
-  await g.eval(() => bj.store.save(bj.core.save)); await g.wait(1500); r.ok('SDK Data 讀回存檔', await g.eval((k) => JSON.parse(CrazyGames.SDK.data.getItem(k)).version === 4, KEY)); await g.page.reload(); await g.booted(); r.ok('SDK Data 重開仍在', await g.eval((k) => !!CrazyGames.SDK.data.getItem(k), KEY)); r.ok('SDK 模式沒有錯誤', !g.errors.length, g.errors.join('\n').slice(0, 500)); await g.shot('sdk_local'); await g.ctx.close()
+  await g.eval(() => bj.store.save(bj.core.save)); await g.wait(1500); r.ok('SDK Data 讀回存檔', await g.eval((k) => JSON.parse(CrazyGames.SDK.data.getItem(k)).version === 5, KEY)); await g.page.reload(); await g.booted(); r.ok('SDK Data 重開仍在', await g.eval((k) => !!CrazyGames.SDK.data.getItem(k), KEY)); r.ok('SDK 模式沒有錯誤', !g.errors.length, g.errors.join('\n').slice(0, 500)); await g.shot('sdk_local'); await g.ctx.close()
 } catch (e) { r.ok('SDK 流程', false, String(e).slice(0, 300)) }
 const g = await open(b, s.url, { w: 1280, h: 720 }), size = await g.eval(() => performance.getEntriesByType('resource').reduce((n, x) => n + (x.encodedBodySize || 0), 0)), t = await g.eval(() => Math.round(performance.now())); console.log(`初次載入 ${(size / 1024 / 1024).toFixed(2)} MB，${t} 毫秒可操作（本機、軟體繪圖）`)
 const cdp = await g.ctx.newCDPSession(g.page); await cdp.send('Performance.enable'); const m = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]))

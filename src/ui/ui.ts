@@ -32,7 +32,7 @@ export class UI {
   scene!: ShopScene; host!: Host
   readonly panels: Panels; private places: Places
   private seedId = 'daisy'; private drawer: 'seed' | 'recipe' = 'seed'
-  private stack: Overlay[] = []; private card: { kind: 'guest' | 'shelf' | 'station'; i: number; st?: StationId; hint?: boolean } | null = null
+  private stack: Overlay[] = []; private card: { kind: 'guest' | 'shelf' | 'station' | 'again'; i: number; st?: StationId; hint?: boolean } | null = null
   private lock: { plot: number } | 'shelf' | null = null; private lockT = 0; private pair: [number, number] | null = null
   private moving = false; private busy = false; private sleepy = false; private dayEndsAt = 0; private nightDone: (() => void) | null = null; private playingNow = false
   private saveState: SaveState = 'saved'
@@ -72,7 +72,9 @@ export class UI {
   paused() { return this.stack.length > 0 || this.screen !== 'shop' }
   blocked() { return this.stack.length > 0 || this.moving || this.party }
   /** Guests only lose patience while the player can really serve them. */
-  get guestsWait() { return this.screen === 'shop' && !this.stack.length && this.card?.kind !== 'guest' }
+  get guestsWait() { return this.screen === 'shop' }
+  /** Growing, making and patience all stand still while something is there to be read: any panel, a letter, a guest's card, the replant list. */
+  get reading() { return this.stack.length > 0 || this.screen === 'desk' || this.card?.kind === 'guest' || this.card?.kind === 'again' }
   tapped() { this.touchedAt = performance.now(); this.sound.unlock(); if (this.card || this.lock) this.closePop() }
   swipeEnded() { if (this.core.s.day === 1 && this.core.s.ordersDone < 3 && this.wanted().some((r) => this.core.canCraft(recipe(r)))) this.setDrawer('recipe') }
   private toastT = 0
@@ -82,20 +84,19 @@ export class UI {
   station(st: StationId) { if (!this.core.s.jobs[st].length) { this.setDrawer('recipe'); return } this.card = { kind: 'station', i: 0, st }; this.renderPop() }
   showLock(l: { plot: number } | 'shelf' | null) { if (l) this.sound.no(); this.lock = l; clearTimeout(this.lockT); if (l) this.lockT = window.setTimeout(() => this.showLock(null), 4000); this.renderPop() }
   askMerge(from: number, to: number) { this.pair = [from, to]; this.open('merge') }
-  private setWater(on: boolean) { this.watering = on; this.el.classList.toggle('watering', on); this.renderHud() }
+  private setWater(on: boolean) { this.watering = on; this.el.classList.toggle('watering', on); this.renderHud(); this.renderPop() }
   water(i: number) {
-    const st = this.core.stage(i); if (st === 'empty') return
-    if (st === 'ripe') { this.setWater(false); this.core.harvest(i, 1); return }
+    const st = this.core.stage(i); if (st === 'empty' || st === 'ripe') { this.sound.no(); this.toast(t('water.' + st)); return }
     if (this.core.s.dew < BAL.ripenDew) { this.setWater(false); this.needDew(BAL.ripenDew); return }
-    this.core.ripen(i); if (this.core.s.dew < BAL.ripenDew) this.setWater(false)
+    this.core.ripen(i); if (this.core.s.dew < BAL.ripenDew || !this.core.growing.length) this.setWater(false)
   }
   private needDew(n: number) { this.sound.no(); this.panels.dewNeed = n; this.open('dew') }
-  private closePop() { const shelf = this.card?.kind === 'shelf'; this.card = null; if (shelf) this.scene.select(-1); clearTimeout(this.lockT); this.lock = null; this.renderPop() }
+  private closePop() { const shelf = this.card?.kind === 'shelf'; const again = this.card?.kind === 'again'; this.card = null; if (again) this.renderHud(); if (shelf) this.scene.select(-1); clearTimeout(this.lockT); this.lock = null; this.renderPop() }
   /** One matching gift is handed over at once; anything unclear opens the guest's card. */
   guest(c: number) {
     const o = this.core.s.orders[c]; if (!o) return
-    const m = this.core.matches(c); if (o.kind !== 'mood' && m.length === 1) { this.core.deliver(c, m[0]); return }
-    this.sound.tap(); this.sound.voice(o.customer); this.card = { kind: 'guest', i: c }; this.renderPop()
+    this.picked = o.uid; const m = this.core.matches(c); if (o.kind !== 'mood' && m.length === 1) { this.core.deliver(c, m[0]); return }
+    this.sound.tap(); this.sound.voice(o.customer); this.card = { kind: 'guest', i: c }; this.renderPop(); this.renderHud()
   }
   /** Recipes somebody at the counter is waiting for right now. */
   private wanted() { return this.core.s.orders.flatMap((o) => (o ? this.core.wants(o).map((p) => p.recipe) : [])) }
@@ -162,7 +163,7 @@ export class UI {
       case 'planted': if (e.crop === 'strawberry' && s.tutorial >= 4 && s.tutorial < 6) s.tutorial = 6; break
       case 'delivered':
         track('first_delivery'); track('deliver', { id: e.product.recipe }); if (e.order.first) { this.drawer = 'seed'; this.seedId = 'strawberry'; this.note(`<button class="note" data-a="intro" data-v="">${icon('cust_poppy_thanks', 60)}<span>${t('intro.note')}</span><b>${t('post.read')} ›</b></button>`); setTimeout(() => { if (this.noteEl.querySelector('[data-a=intro]')) this.note('') }, 14000) }
-        if (s.tutorial < 4) s.tutorial = 4
+        if (s.tutorial < 4) s.tutorial = 4; else if (s.tutorial >= 7) s.tutorial = 9
         if (e.featured) this.toast(t('toast.featured'), 'mood_' + this.core.featured)
         if (this.core.dayFinished) this.dayEndsAt = performance.now() + (this.core.settings.reducedMotion ? 900 : 2000)
         setTimeout(() => this.host.save(), 0); break
@@ -170,6 +171,7 @@ export class UI {
       case 'sticker': this.toast(t('toast.sticker'), 'mood_' + e.mood); this.sound.fanfare(); break
       case 'blocked':
         this.sound.no(); if (e.reason === 'dew') break // the button that asked opens the help panel
+        if (e.reason === 'growing') { this.toast(t('water.none')); break }
         if (e.reason === 'seed') { const id = e.crop ?? this.seedId; this.shake(`[data-a=seed][data-v=${id}]`); this.toast(t('toast.seed', { n: this.core.seedPrice(id) - s.coins }), 'ui_coin'); break }
         this.toast(e.reason === 'ingredients' ? t('toast.ingredients', { x: this.missing }) : t('toast.' + e.reason)); break
       case 'phase':
@@ -182,10 +184,19 @@ export class UI {
       case 'upgraded': this.sound.fanfare(); this.host.save(); this.renderLayer(); break
       case 'craftCollected': case 'craftCancelled': case 'merged': case 'split': case 'sold': case 'state': if (this.card?.kind === 'station' || this.card?.kind === 'guest') this.renderPop(); break
     }
+    if (e.type === 'craftCollected') this.shelvedAt = performance.now()
+    if (this.card?.kind === 'again') this.renderPop()
     this.renderHud()
   }
   private missing = ''
+  /** The guest picked for Deliver, by order. */
+  private picked = -1; private pulseKey = ''; private pulseAt = 0; private shelvedAt = -1e9
   private wantText(o: Order) { return list([...new Set(this.core.wants(o).map((p) => productName(p.recipe, p.tier)))]) }
+  /** Same answer for the picture on the button and for the press itself. */
+  private receiver() {
+    const c = this.core, s = c.s, mood = s.shelf.some(Boolean) ? s.orders.flatMap((o, i) => (o?.kind === 'mood' ? [i] : [])) : []
+    const own = mood.find((i) => s.orders[i]!.uid === this.picked), next = c.nextGuest(this.picked); return own ?? (next >= 0 ? next : mood[0] ?? -1)
+  }
   private setDrawer(d: 'seed' | 'recipe') { this.drawer = d; this.renderHud(); if (d === 'recipe') { const w = this.wanted().find((r) => this.hud.querySelector(`[data-a=craft][data-v=${r}]`)); if (w) this.hud.querySelector(`[data-v=${w}]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } }
 
   act(a: string, v: string, b: HTMLElement) {
@@ -203,12 +214,19 @@ export class UI {
         if (!c.craft(v)) this.shake(b); else if (this.card) this.closePop(); this.renderHud(); break
       }
       case 'harvest': if (this.paused()) break; if (!c.harvestAll()) { this.sound.no(); this.toast(t('toast.notripe')) } else this.swipeEnded(); break
-      case 'again': { if (this.paused()) break; const r = c.replantAll(); if (!r.planted) { if (!r.missed) { this.sound.no(); this.toast(t('toast.noplot')) } break } this.sound.tap(); if (r.missed) this.toast(t('toast.again', { a: r.planted, b: r.missed }), 'ui_coin'); if (s.tutorial === 6) s.tutorial = 7; this.renderHud(); break }
-      case 'water': if (this.watering) { this.setWater(false); break } if (s.dew < BAL.ripenDew) { this.needDew(BAL.ripenDew); break } this.sound.tap(); this.setWater(true); this.toast(t('toast.water', { n: BAL.ripenDew }), 'ui_dew'); break
+      case 'again': { if (this.paused()) break
+        // The first press shows what it will plant and for how much; the second one plants exactly that.
+        if (this.card?.kind !== 'again') { this.setWater(false); if (c.replantPlan().items.length) { c.rescue(); this.closePop(); this.card = { kind: 'again', i: 0 }; this.sound.tap(); this.renderPop(); this.renderHud(); break } }
+        const r = c.replantAll(); this.closePop(); if (!r.planted) { if (!r.missed) { this.sound.no(); this.toast(t('toast.noplot')) } break } this.sound.tap(); if (r.missed) this.toast(t('toast.again', { a: r.planted, b: r.missed }), 'ui_coin'); if (s.tutorial === 6) s.tutorial = 7; this.renderHud(); break }
+      case 'water': this.closePop(); if (this.watering) { this.setWater(false); break } if (!c.growing.length) { this.sound.no(); this.toast(t('water.none')); break } if (s.dew < BAL.ripenDew) { this.needDew(BAL.ripenDew); break } this.sound.tap(); this.setWater(true); this.toast(t('toast.water', { n: BAL.ripenDew, m: c.growing.length }), 'ui_dew'); break
       case 'deliver': {
         if (this.paused()) break
-        const ready = s.orders.findIndex((o, i) => o && c.matches(i).length), any = s.orders.findIndex(Boolean)
-        if (ready >= 0) this.guest(ready); else if (any >= 0) { this.scene.shakeGuest(any); this.card = { kind: 'guest', i: any }; this.sound.no(); this.renderPop() } else this.toast(t('toast.nobody')); break
+        const to = this.receiver(), any = s.orders.findIndex(Boolean)
+        if (to >= 0) this.guest(to); else if (any >= 0) { this.scene.shakeGuest(any); this.card = { kind: 'guest', i: any }; this.sound.no(); this.renderPop() } else this.toast(t('toast.nobody')); break
+      }
+      case 'pickguest': { // choosing hands nothing over yet; a guest who can not be served explains why
+        if (this.paused()) break; const i = s.orders.findIndex((o) => o?.uid === Number(v)), o = s.orders[i]; if (!o) break
+        this.closePop(); this.picked = o.uid; this.sound.tap(); if (o.kind === 'mood' || !c.matches(i).length) this.guest(i); this.renderHud(); break
       }
       case 'sell': if (this.card?.kind === 'shelf') { const i = this.card.i; this.scene.select(-1); c.sellShelf(i) } break
       case 'split': if (this.card?.kind === 'shelf') { const i = this.card.i; this.scene.select(-1); c.split(i) } break
@@ -265,8 +283,9 @@ export class UI {
   /** Every dewdrop button: spend when possible, otherwise explain where dewdrops come from. */
   private spend(spot: 'sprinkler' | 'tip' | 'basket') {
     const c = this.core, need = { sprinkler: BAL.sprinklerDew, tip: BAL.tipDew, basket: BAL.basketTripleDew }[spot], b = this.panels.basket
+    if (spot === 'sprinkler' && !c.growing.length) { this.sound.no(); this.toast(t('water.none')); return }
     if (c.s.dew < need) { this.needDew(need); return }
-    if (spot === 'sprinkler') c.useSprinkler()
+    if (spot === 'sprinkler') { const n = c.growing.length; if (c.useSprinkler()) { this.setWater(false); this.toast(t('sprinkler.done', { n }), 'ui_sprinkler') } }
     if (spot === 'tip') c.doubleTip()
     if (spot === 'basket' && b) { this.panels.basket = null; if (c.claimBasket(b, true)) { this.sound.fanfare(); this.close() } else this.panels.basket = b }
     this.renderHud(); this.renderLayer()
@@ -303,18 +322,21 @@ export class UI {
     if (!this.keys.res || Object.keys(now).some((k) => now[k] !== this.shown[k])) { this.put('res', res, pill('coin', 'div', `aria-label="${t('coins')} ${s.coins}"`) + (s.town.open ? pill('petal', 'div', `aria-label="${t('petals')} ${s.town.petals}"`) : '') + pill('dew', 'button', `data-a="dewhelp" data-v="" aria-label="${t('dew.how')}"`)); this.shown = now }
     this.put('day', day, `<div class="pill day"><span>${t('day', { n: s.day })}</span>${s.phase === 'SERVICE' ? `<span class="dots" aria-label="${s.ordersDone}/${c.total}">${Array.from({ length: c.total }, (_, i) => `<i class="${i < s.ordersDone ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>`)
     this.put('btn', btn, (s.town.open ? topButton('go', 'town', 'ui_map', t('town'), c.town.waiting) + topButton('open', 'board', 'ui_check', t('tasks'), c.town.claimable) : '') + topButton('open', 'codex', 'ui_book', t('codex')) + topButton('open', 'decor', 'ui_decor', t('decor')) + topButton('open', 'settings', 'ui_gear', t('settings')))
-    const tool = (a: string, ic: string, name: string, on = false, extra = '') => `<button class="tool ${on ? 'on' : ''}" data-a="${a}" data-v="" ${a === 'water' ? `aria-pressed="${on}"` : ''}>${icon(ic, 46)}<span>${name}</span>${extra}</button>`
-    this.put('tools', tools, tool('harvest', 'ui_basket', t('tool.harvest')) + tool('water', 'prop_can', t('tool.water'), this.watering, `<i class="cost">${icon('ui_dew', 20)}${BAL.ripenDew}</i>`) + tool('again', 'ui_again', t('replant')))
+    const plan = c.replantPlan()
+    const tool = (a: string, ic: string, name: string, on = false, extra = '', off = false) => `<button class="tool ${on ? 'on' : ''} ${off ? 'off' : ''}" ${off ? 'aria-disabled="true"' : ''} data-a="${a}" data-v="" ${a === 'water' ? `aria-pressed="${on}"` : ''}>${icon(ic, 46)}<span>${name}</span>${extra}</button>`
+    this.put('tools', tools, tool('harvest', 'ui_basket', t('tool.harvest')) + tool('water', 'prop_can', t('tool.water'), this.watering, `<i class="cost">${icon('ui_dew', 20)}${BAL.ripenDew}</i>`, !c.growing.length) + tool('again', 'ui_again', t('replant'), this.card?.kind === 'again', plan.items.length ? `<i class="cost ${plan.missed ? 'poor' : ''}">${icon('ui_coin', 20)}${plan.total}</i>` : '', !plan.items.length))
     if (!c.seedOpen(this.seedId)) this.seedId = 'daisy'
     const want = this.wanted(), can = c.recipes.some((r) => want.includes(r.id) && c.canCraft(r))
     this.put('tabs', tabs, (['seed', 'recipe'] as const).map((d) => `<button class="${this.drawer === d ? 'on' : ''}" data-a="drawer" data-v="${d}" aria-pressed="${this.drawer === d}">${icon(d === 'seed' ? 'item_daisy' : 'prod_spring_posy_1', 30)}${t('drawer.' + d)}${d === 'recipe' && can && this.drawer !== d ? '<i class="dot"></i>' : ''}</button>`).join(''))
     const old = drawer.querySelector('.cards')?.scrollLeft ?? 0, was = this.keys.which
     const locked = (x: { unlockDay: number }) => `<div class="card locked">${icon('ui_lock', 34)}<span>${t('codex.day', { n: x.unlockDay })}</span></div>`
     const seeds = () => CROPS.filter((x) => x.season === undefined || c.seedOpen(x.id)).map((x) => c.seedOpen(x.id) ? `<button class="card ${this.seedId === x.id ? 'on' : ''} ${s.coins < c.seedPrice(x.id) ? 'poor' : ''}" data-a="seed" data-v="${x.id}" aria-label="${t('crop.' + x.id)}, ${t('codex.seed', { n: c.seedPrice(x.id) })}, ${c.have(x.id)}">${icon('item_' + x.id, 52)}<i class="count">${c.have(x.id)}</i><b>${icon('ui_coin', 22)}${c.seedPrice(x.id)}</b></button>` : x.unlockDay > s.day ? locked(x) : `<div class="card locked">${icon('item_' + x.id, 44, 'dark')}</div>`).join('')
-    const crafts = () => { const l = RECIPES.filter((r) => c.recipeOpen(r) && c.stations.includes(r.station)), next = RECIPES.find((r) => r.season === undefined && !l.includes(r) && r.unlockDay > s.day); return l.map((r) => `<button class="card recipe ${c.canCraft(r) ? '' : 'dim'} ${want.includes(r.id) ? 'want' : ''}" data-a="craft" data-v="${r.id}" aria-label="${productName(r.id)}">${icon(`prod_${r.id}_1`, 56)}<span class="needs n${Object.keys(r.inputs).length}">${needs(c, r.id, 22)}</span></button>`).join('') + (next ? locked(next) : '') }
+    const crafts = () => { const l = RECIPES.filter((r) => c.recipeOpen(r) && c.stations.includes(r.station)), next = RECIPES.find((r) => r.season === undefined && !l.includes(r) && r.unlockDay > s.day); return l.map((r) => `<button class="card recipe r${Object.keys(r.inputs).length} ${c.canCraft(r) ? '' : 'dim'} ${want.includes(r.id) ? 'want' : ''}" data-a="craft" data-v="${r.id}" aria-label="${productName(r.id)}, ${t('recipe.info', { n: c.fullPrice(r), s: +(c.craftMs(r) / 1000).toFixed(1) })}">${icon(`prod_${r.id}_1`, 46)}<span class="needs n${Object.keys(r.inputs).length}">${needs(c, r.id, 20)}</span><b>${icon('ui_coin', 20)}${c.fullPrice(r)}<em>${t('sec', { n: +(c.craftMs(r) / 1000).toFixed(1) })}</em></b></button>`).join('') + (next ? locked(next) : '') }
     if (this.put('drawer', drawer, `<div class="cards hit">${this.drawer === 'seed' ? seeds() : crafts()}</div>`)) { const el = drawer.querySelector('.cards')!; if (was === this.drawer) el.scrollLeft = old; this.keys.which = this.drawer; const more = el.scrollWidth > el.clientWidth + 8; drawer.classList.toggle('more', more); if (more) drawer.insertAdjacentHTML('beforeend', `<button class="slide l" data-a="slide" data-v="-1" aria-label="‹">‹</button><button class="slide r" data-a="slide" data-v="1" aria-label="›">›</button>`) }
-    const ready = s.phase === 'SERVICE' && s.orders.some((o, i) => o && c.matches(i).length)
-    this.put('send', send, `<button class="btn deliver ${ready ? 'ready' : ''}" data-a="deliver" data-v="">${icon('ui_basket', 50)}<span>${t('deliver')}</span></button>`)
+    const to = s.phase === 'SERVICE' ? this.receiver() : -1, o = s.orders[to], gift = o && o.kind !== 'mood' ? s.shelf[c.matches(to)[0]] : null
+    // One small portrait per waiting guest, in the order they stand. The heart ones glow when there is something to choose from.
+    const line = s.phase === 'SERVICE' && c.waiting ? `<div class="queueup" role="group" aria-label="${t('deliver.to')}">${s.orders.map((x, i) => (x ? `<button class="face ${i === to ? 'on' : ''} ${x.kind === 'mood' ? 'heart' + (s.shelf.some(Boolean) ? ' glows' : '') : c.matches(i).length ? 'can' : ''}" data-a="pickguest" data-v="${x.uid}" aria-pressed="${i === to}" aria-label="${t('deliver.pick', { who: t('cust.' + x.customer) })}">${icon(`cust_${x.customer}_idle`, 46)}${x.kind === 'mood' ? `<i>${icon('mood_' + x.mood, 26)}</i>` : c.matches(i).length ? `<i>${icon('ui_check', 24)}</i>` : ''}</button>` : '')).join('')}</div>` : ''
+    this.put('send', send, `${line}<button class="btn deliver ${o ? 'ready' : ''}" data-a="deliver" data-v="" aria-label="${t('deliver')}${o ? ': ' + t('cust.' + o.customer) + (gift ? ', ' + productName(gift.recipe, gift.tier) : '') : ''}">${o ? `<span class="handto">${gift ? icon(`prod_${gift.recipe}_${gift.tier}`, 50) : icon('mood_' + o.mood, 46)}<em>›</em>${icon(`cust_${o.customer}_idle`, 54)}</span>` : icon('ui_basket', 50)}<span>${t(o?.kind === 'mood' ? 'deliver.choose' : 'deliver')}</span></button>`)
     this.put('save', save, this.saveState === 'failed' ? `<button class="pill warn" data-a="retry" data-v="">${t('save.failed')}</button>` : this.saveState === 'practice' ? `<div class="pill warn">${t('save.practice')}</div>` : '')
   }
   private renderPop() {
@@ -323,6 +345,10 @@ export class UI {
       const u = this.lock === 'shelf' ? c.shelfUpgrade : c.plotUpgrade, [x, y] = this.lock === 'shelf' ? [1068, 190] : [Math.max(190, plotX(this.lock.plot)), plotY(this.lock.plot) - 36]
       if (u) h += `<button class="sell lock" data-a="lock" data-v="" style="left:${x}px;top:${y}px">${icon('ui_lock', 30)}${t(this.lock === 'shelf' ? 'lock.shelf' : 'lock.expand', { n: u.to })}${icon('ui_coin', 26)}${num(u.price)} ›</button>`
     }
+    if (this.watering && !s.sprinkler) { const n = c.growing.length; h += `<button class="sell lock sprinkle" data-a="dew" data-v="sprinkler">${icon('ui_sprinkler', 36)}<span>${t('sprinkler.title')}<small>${t('sprinkler.now', { n })}</small></span>${icon('ui_dew', 24)}${BAL.sprinklerDew}</button>` }
+    if (k?.kind === 'again') { const p = c.replantPlan()
+      h += `<div class="sell plan"><div class="patch">${s.plots.slice(0, s.plotCount).map((x, i) => { const it = p.items.find((y) => y.plot === i); return `<span class="${it ? (it.ok ? '' : 'no') : 'busy'}">${icon('item_' + (it?.crop ?? x.crop), 36)}${it ? `<b>${it.price}</b>` : ''}</span>` }).join('')}</div>
+      <p>${t(p.missed ? 'plan.some' : 'plan.all', { a: p.planted, b: p.items.length, n: p.total - s.coins })}</p><button class="btn sm" data-a="again" data-v="go">${t('plan.go', { n: p.planted })}${icon('ui_coin', 26)}${num(p.cost)}</button></div>` }
     if (k?.kind === 'shelf' && s.shelf[k.i]) { const p = s.shelf[k.i]!; h += `<div class="sell" style="left:${Math.min(1130, slotX(k.i))}px;top:${slotY(k.i) - 34}px"><span>${productName(p.recipe, p.tier)}</span>${p.tier === 2 ? `<button class="mini" data-a="split" data-v="">${icon('ui_merge', 26)}${t('split')}</button>` : ''}<button class="mini" data-a="sell" data-v="">${p.bound ? t('discard') : `${t('sell')} ${icon('ui_coin', 24)}${sellPrice(p.recipe, p.tier)}`}</button></div>` }
     if (k?.kind === 'station') { const jobs = s.jobs[k.st!], x = stationX[k.st!]
       h += `<div class="sell queue" style="left:${x}px;top:${jobPos(k.st!).y - 36}px">${jobs.map((j, i) => { const st = c.jobState(j); return `<span>${icon(`prod_${j.recipe}_1`, 44)}<em>${t('job.' + st)}</em>${st === 'queued' ? `<button class="mini" data-a="cancel" data-v="${i}" aria-label="${t('cancel')}">×</button>` : ''}</span>` }).join('')}</div>` }
@@ -339,7 +365,7 @@ export class UI {
       body = `<p>“${t(`line.${o.mood}.${o.line ?? 0}`)}”</p>${all.length ? give(all) : `<p class="small">${t('guest.none')}</p>`}${hint ? `<div class="box y"><b>${t('mood.' + o.mood)}</b><p class="small">${t('hint.' + o.mood)}</p>${giving(o.mood!).filter((r) => c.recipes.includes(r)).map((r) => make(r.id)).join('')}</div>` : `<button class="mini" data-a="hint" data-v="">${icon('ui_book', 28)}${t('guest.hint')}</button>`}`
     } else {
       const step = c.missingStep(o), wants = [...new Set(c.wants(o).map((p) => p.recipe))]
-      body = `<p>“${t('ask.' + o.kind, { x: this.wantText(o) })}”</p>` + (ok.length ? give(ok) : step === 'making' ? `<p class="small">${t('toast.making')}</p>` : step === 'full' ? `<p class="small">${t('toast.shelf')}</p>` : wants.map(make).join(''))
+      body = `<p>“${t('ask.' + o.kind, { x: this.wantText(o) })}”</p>` + (ok.length ? give(ok) : step === 'making' ? `<p class="small">${t('guest.making')}</p>` : step === 'full' ? `<p class="small">${t('toast.shelf')}</p>` : wants.map(make).join(''))
     }
     return `<div class="pick" style="left:${x}px"><div class="row sp"><b>${t('cust.' + o.customer)}${o.wish ? icon('ui_star', 28) : ''}</b><button class="mini" data-a="unpop" data-v="" aria-label="${t('close')}">×</button></div>${body}${c.canSwap(i) ? `<button class="mini" data-a="swap" data-v="">${icon('ui_swap', 28)}${t('guest.swap')}</button>` : ''}</div>`
   }
@@ -358,6 +384,8 @@ export class UI {
   tick() {
     const s = this.core.s, now = performance.now()
     if (this.dayEndsAt && now > this.dayEndsAt && !this.stack.length && this.screen === 'shop' && !this.moving) { this.dayEndsAt = 0; this.core.closeShop() }
+    // Growing and patience change without any event, so the buttons that depend on them are checked here.
+    if (s.phase === 'SERVICE' && this.screen === 'shop' && now > this.pulseAt) { this.pulseAt = now + 200; const to = this.receiver(), n = this.core.growing.length, key = `${n}/${s.orders[to]?.uid ?? -1}/${s.plots.filter((p) => p.crop).length}`; if (key !== this.pulseKey) { this.pulseKey = key; if (this.watering && !n) this.setWater(false); else { this.renderHud(); if (this.watering) this.renderPop() } } }
     const cb = this.core.combo, bar = this.hud.children[7] as HTMLElement
     this.put('streak', bar, cb.n && s.phase === 'SERVICE' ? `<div class="pill"><span>${t('combo.next', { n: cb.n, m: cb.mult.toFixed(1) })}</span><div class="bar"><i style="width:${Math.ceil(cb.left / BAL.comboSec * 20) * 5}%"></i></div></div>` : '')
     const step = this.moving || this.party || this.stack.length || this.card || this.lock ? null : this.lesson()
@@ -370,6 +398,13 @@ export class UI {
     const k = (idle / 1900) % 1, e = k < 0.12 ? 0 : k > 0.82 ? 1 : (1 - Math.cos(((k - 0.12) / 0.7) * Math.PI)) / 2, [a, b] = [path[0], path[1] ?? path[0]], tap = this.core.settings.reducedMotion ? 0 : path.length === 1 ? Math.abs(Math.sin(k * Math.PI * 2)) * 12 : 0, low = a[1] > 560
     this.hand.style.transform = `translate(${a[0] + (b[0] - a[0]) * e - (low ? 48 : 28)}px,${a[1] + (b[1] - a[1]) * e + (low ? -104 - tap : tap - 4)}px) rotate(${low ? 180 : 0}deg)`
   }
+  /** Onto the shelf, then to the guest. The shelf keeps its line a moment longer than the gift needs to land. */
+  private handOver(who: number): { path?: [number, number][]; text: string; at: [number, number] } | null {
+    const s = this.core.s, slot = s.shelf.findIndex(Boolean), beside: [number, number] = [650, 280]
+    if (slot >= 0 && performance.now() - this.shelvedAt < 2400) return { path: [[slotX(slot), slotY(slot)]], text: t('coach.shelf'), at: beside }
+    if (who >= 0 && this.core.matches(who).length) return { path: this.spot('[data-a=deliver]'), text: t('coach.deliver'), at: [780, 566] }
+    return Object.values(s.jobs).some((j) => j.length) ? { text: t('coach.wait'), at: beside } : null
+  }
   private spot(sel: string): [number, number][] | undefined { const b = this.el.querySelector(sel); if (!b) return; const r = b.getBoundingClientRect(), o = this.el.getBoundingClientRect(), k = 1280 / o.width; return [[(r.left + r.width / 2 - o.left) * k, (r.top + r.height / 2 - o.top) * k]] }
   /** Read from what is really there, so a reload or an odd order of doing things never leaves the player stuck. */
   private lesson(): { path?: [number, number][]; text: string; at: [number, number] } | null {
@@ -377,22 +412,31 @@ export class UI {
     if (this.screen === 'town') { const post = !s.town.lots.post; return post ? { path: [[TOWN_POS.post[0] + 114, TOWN_POS.post[1] + 150]], text: t('coach.post'), at: [394, 348] } : null }
     if (this.screen !== 'shop' || s.phase !== 'SERVICE') return null
     if (s.town.open && !s.town.visited) return { path: this.spot('[data-v=town]'), text: t('coach.town'), at: [960, 104] }
-    if (s.tutorial >= 7) return null
+    if (s.tutorial >= 9) return null
     const row = (l: number[]): [number, number][] => { const r = l.filter((i) => Math.floor(i / 4) === Math.floor(l[0] / 4)); return r.length > 1 ? [[plotX(r[0]), plotY(r[0])], [plotX(r.at(-1)!), plotY(r[0])]] : [[plotX(r[0]), plotY(r[0])]] }
     const ripe = s.plots.map((_, i) => i).filter((i) => i < s.plotCount && c.stage(i) === 'ripe'), tab = (d: string): { path?: [number, number][] } => ({ path: this.spot(`[data-a=drawer][data-v=${d}]`) })
     if (s.tutorial < 4) {
       const who = s.orders.findIndex((o) => o?.recipe === 'spring_posy'); if (who < 0) return null
-      if (c.matches(who).length) return { path: [[custX(who), 440]], text: t('coach.deliver'), at: [1040, 566 - 8] }
-      if (s.jobs.bench.length) return { text: t('coach.wait'), at: [690, 330 - 50] }
+      const last = this.handOver(who); if (last) return last
       if (c.canCraft(recipe('spring_posy'))) return this.drawer === 'recipe' ? { path: this.spot('[data-a=craft][data-v=spring_posy]'), text: t('coach.craft'), at: tray } : { ...tab('recipe'), text: t('coach.recipes'), at: tray }
       return ripe.length ? { path: row(ripe), text: t('coach.harvest'), at: garden } : null
     }
+    // The last two steps are always spelled out: onto the shelf, then to the guest.
+    const finish = () => {
+      const who = c.nextGuest(), last = this.handOver(who), make = this.wanted().find((r) => c.canCraft(recipe(r))); if (last) return last
+      if (make) return this.drawer === 'recipe' ? { path: this.spot(`[data-a=craft][data-v=${make}]`), text: t('coach.make'), at: tray } : { ...tab('recipe'), text: t('coach.recipes'), at: tray }
+      return pick()
+    }
+    const pick = () => (ripe.length ? { path: row(ripe), text: t('coach.ripe'), at: garden } : null)
+    if (s.tutorial >= 7) return finish()
     const cost = crop('strawberry').seed, empty = s.plots.map((_, i) => i).filter((i) => i < s.plotCount && c.stage(i) === 'empty')
     if (s.tutorial < 6) {
-      if (s.coins < cost || !empty.length || !c.seedOpen('strawberry')) return null
+      if (s.coins < cost || !c.seedOpen('strawberry')) return s.day > 1 ? finish() : null
+      if (!empty.length) return pick()
       if (this.seedId !== 'strawberry') return this.drawer === 'seed' ? { path: this.spot('[data-a=seed][data-v=strawberry]'), text: t('coach.seed'), at: tray } : { ...tab('seed'), text: t('coach.seeds'), at: tray }
       return { path: row(empty), text: t('coach.plant', { n: cost }), at: garden }
     }
-    return c.replantable.length >= 2 && !this.scene.swiping && s.coins >= 10 ? { path: this.spot('[data-a=again]'), text: t('coach.again'), at: [250, 566] } : null
+    if (empty.length < 2) return s.day > 1 ? pick() : null
+    return !this.scene.swiping && s.coins >= 10 ? { path: this.spot('[data-a=again]'), text: t('coach.again'), at: [250, 566] } : null
   }
 }

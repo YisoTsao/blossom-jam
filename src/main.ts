@@ -4,7 +4,7 @@ import { Sound } from './audio'
 import { clock } from './clock'
 import { Game } from './core/game'
 import { newGame } from './core/save'
-import type { SaveV4 } from './core/types'
+import type { SaveV5 } from './core/types'
 import { pickLocale, setLocale, t } from './i18n'
 import { analytics, createPlatform, track } from './platform'
 import { BlocksScene } from './scenes/BlocksScene'
@@ -20,11 +20,11 @@ import { UI } from './ui/ui'
 
 const $ = (id: string) => document.getElementById(id)!
 const when = (ms: number) => new Date(ms).toLocaleString(document.documentElement.lang === 'zh-Hant' ? 'zh-TW' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const card = (title: string, s: SaveV4) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
+const card = (title: string, s: SaveV5) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
 const freeze = () => new Promise<never>(() => {})
 
 /** Finds the player's save. Anything other than "there is none" asks before going on. */
-async function openSave(store: Store): Promise<{ save: SaveV4; known: boolean }> {
+async function openSave(store: Store): Promise<{ save: SaveV5; known: boolean }> {
   for (;;) {
     const r = store.load(); if (r.save) return { save: r.save, known: true }
     if (r.state === 'new') return { save: newGame(clock.now()), known: false }
@@ -110,7 +110,7 @@ async function boot() {
   let tick = performance.now()
   const loop = () => {
     const at = performance.now(), dt = Math.min(250, at - tick); tick = at
-    if (running() && core.s.phase === 'SERVICE') { core.tick(dt * clock.speed, ui.guestsWait); store.dirty() }
+    if (running() && core.s.phase === 'SERVICE') { if (!ui.reading) core.tick(dt * clock.speed, ui.guestsWait); store.dirty() }
     ui.tick(); if (Date.now() - last > 10000 && !gateOpen()) save(); requestAnimationFrame(loop)
   }
 

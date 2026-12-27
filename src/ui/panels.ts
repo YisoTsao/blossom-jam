@@ -1,8 +1,9 @@
 import { icon } from '../assets'
+import { purseChange } from '../core/save'
 import { BAL, CROPS, CUSTOMERS, DECOR, FRIENDS, MOODS, RECIPES, decorItem, recipe } from '../core/data'
 import type { Game } from '../core/game'
 import { LOTS, SEASONS, TOWN, lotData, type LotId, type Quest } from '../core/town'
-import type { DecorSlot } from '../core/types'
+import type { CoinSource, DecorSlot } from '../core/types'
 import { locale, productName, t } from '../i18n'
 import { button, giving, list, num, pct, stat, tag } from './html'
 
@@ -31,7 +32,7 @@ export class Panels {
     return this.frame('sm', `<div class="row">${icon('ui_sun', 62)}<div><h2>${t('morning.title')}</h2><p>${t('day', { n: s.day })} · ${this.seasonName()} · ${t('morning.guests', { n: c.total })}</p></div></div>
     ${fresh.length ? `<div class="box"><b>${t('morning.new')}</b><div class="row wrap fresh">${fresh.map((f) => `<div class="row">${icon(f.i, 62)}<span>${f.n}</span></div>`).join('')}</div></div>` : ''}
     <div class="box l row">${ni.startsWith('stamp') ? icon('ui_' + (this.town.seasonIndex === 3 ? 'moon' : 'sun'), 50) : icon(ni, 52)}<p>${note}</p></div>
-    <div class="box s row sp"><div class="row">${icon('ui_sprinkler', 50)}<div><b>${t('sprinkler.title')}</b><p>${t('sprinkler.desc')}</p></div></div>${this.pays('sprinkler', BAL.sprinklerDew, s.sprinkler)}</div>
+    <div class="box s row sp"><div class="row">${icon('ui_sprinkler', 50)}<div><b>${t('sprinkler.title')}</b><p>${c.growing.length || s.sprinkler ? t('sprinkler.desc') + (s.sprinkler ? '' : ' ' + t('sprinkler.now', { n: c.growing.length })) : t('sprinkler.empty')}</p></div></div>${c.growing.length || s.sprinkler ? this.pays('sprinkler', BAL.sprinklerDew, s.sprinkler) : button('dew', 'sprinkler', icon('ui_dew', 30) + BAL.sprinklerDew, 'b sm short', 'aria-disabled="true"')}</div>
     <div class="row mid">${button('start', '', t('open'))}</div>`, false, '#FAD2BC')
   }
   /** The nearest thing worth saving for: the next repair, or the next upgrade of the stall. */
@@ -41,14 +42,29 @@ export class Panels {
     const u = [['plots', c.plotUpgrade], ['shelf', c.shelfUpgrade], ['work', c.workUpgrade]].filter((x) => x[1]).sort((a, b) => (a[1] as { price: number }).price - (b[1] as { price: number }).price)[0] as [string, { to: number; price: number }] | undefined
     return u ? { ic: 'ui_decor', text: t('grow.' + u[0], { n: u[1].to }), coins: u[1].price, petals: 0 } : null
   }
+  /** The evening's list. Every coin line comes from the same ledger as the purse, so the last line is always the real change. */
+  private ledger() {
+    const s = this.s, st = s.stats, coin = (n: number) => icon('ui_coin', 24) + (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n)), sum = (...k: CoinSource[]) => purseChange(st, k)
+    const line = (key: string, n: number, always = false, v = {}) => (n || always ? stat(t('sum.' + key, v), coin(n)) : ''), jar = this.core.tipAmount
+    const spent = sum('grow', 'decor', 'repair'), all = purseChange(st)
+    return line('base', sum('base'), true) + line('town', sum('town')) + line('patience', sum('patience'), true) + line('combo', sum('combo'), true) + line('other', sum('sale', 'letter', 'bakery', 'rescue', 'basket')) + line('before', sum('before'))
+      + (st.tipTaken ? line(st.tipDoubled ? 'tip2' : 'tip', sum('tip'), true, { p: pct(BAL.tipShare), n: num(st.orders) }) : stat(t('sum.tip', { p: pct(BAL.tipShare), n: num(st.orders) }), t('sum.jar', { n: num(jar) }), 'dim'))
+      + line('seeds', sum('seeds'), true) + stat(t('sum.net'), coin(all - spent), 'total') + line('spent', spent) + stat(t('sum.purse', { a: num(st.from), b: num(s.coins) }), coin(all), 'total')
+  }
+  private gains() {
+    const st = this.s.stats, p = st.petal, d = st.dew, row = (k: string, n = 0) => (n ? stat(t('sum.' + k), '+' + num(n)) : ''), head = (ic: string, k: string, n: number) => stat(`<span class="tag">${icon(ic, 26)}${t(k)}</span>`, '+' + num(n), 'total')
+    return head('ui_petal', 'petals', st.petals) + row('orders', p.order) + row('close', p.day) + row('tasks', (p.quest ?? 0) + (p.event ?? 0)) + row('letters', p.letter) + row('games', (p.drop ?? 0) + (p.blocks ?? 0)) + row('before', p.before)
+      + head('ui_dew', 'dew.title', d.orders + d.friend + d.swipe + d.away + d.fest) + row('close', d.orders) + row('friends', d.friend) + row('swipes', d.swipe) + row('away', d.away) + row('fest', d.fest)
+  }
   closing() {
-    const c = this.core, s = this.s, st = s.stats, tm = c.tomorrow(), dew = st.dew.orders + st.dew.friend + st.dew.swipe, coin = (n: number, sign = '') => icon('ui_coin', 26) + sign + num(n)
-    const guests = FRIENDS.map((x) => { const f = s.friendship[x.id] ?? 0, next = BAL.friendshipSteps.find((n) => n > f) ?? 30, n = st.guests[x.id] ?? 0; return `<div class="guest ${n ? '' : 'away'}">${icon(`cust_${x.id}_${n ? 'happy' : 'idle'}`, 48)}<div><span class="nm">${t('cust.' + x.id)}</span><div class="bar"><i style="width:${Math.min(100, (f / next) * 100)}%"></i></div></div><b>${n ? '+' + n : '–'}</b></div>` }).join('')
+    const c = this.core, s = this.s, st = s.stats, tm = c.tomorrow()
+    const guests = FRIENDS.map((x) => { const f = s.friendship[x.id] ?? 0, next = BAL.friendshipSteps.find((n) => n > f) ?? 30, n = st.guests[x.id] ?? 0; return `<div class="guest ${n ? '' : 'away'}">${icon(`cust_${x.id}_${n ? 'happy' : 'idle'}`, 46)}<div><span class="nm">${t('cust.' + x.id)}</span><div class="bar"><i style="width:${Math.min(100, (f / next) * 100)}%"></i></div></div><b>${n ? '+' + n : '–'}</b></div>` }).join('')
     const g = this.goal(), lack = (have: number, need: number) => (have < need ? 'lack' : '')
-    return this.frame('close', `<div class="row sp"><div><h2>${t('closing.title')}</h2><p>${t('closing.sub', { n: s.day })}</p></div><div class="row">${s.town.open ? button('go', 'town', icon('ui_map', 36) + t(this.town.canCelebrate ? 'closing.feast' : 'closing.town'), this.town.canCelebrate ? 'glow' : 'b') : ''}${button('open', 'decor', icon('ui_decor', 36) + t('decor'), 'g')}</div></div>
-    <div class="cols"><div class="box">${stat(t('closing.orders'), String(st.delivered))}${stat(t('closing.income'), coin(st.income))}${st.tips ? stat(t('closing.tips'), coin(st.tips), 'sub') : ''}${stat(t('closing.seeds'), coin(st.seeds, st.seeds ? '−' : ''))}${stat(t('petals'), icon('ui_petal', 26) + '+' + st.petals)}${stat(t('dew.title'), icon('ui_dew', 26) + '+' + dew)}</div>
-    <div class="box l"><div class="guests">${guests}</div></div>
-    <div class="box s"><div class="row">${icon('ui_basket', 46)}<div><b>${t('tip.title')}</b><p>${t('tip.desc', { n: num(c.tipAmount * (st.tipDoubled ? 2 : 1)) })}</p></div></div><div class="row wrap tips">${st.tipTaken ? (st.tipDoubled ? '' : tag('ui_check', t('tip.got'), 30)) : button('tip', '', icon('ui_coin', 26) + t('tip.take'), 'sm')}${this.pays('tip', BAL.tipDew, st.tipDoubled, t('tip.double', { n: BAL.tipDew }))}</div></div>
+    return this.frame('close', `<div class="row sp"><div><h2>${t('closing.title')}</h2><p>${t('closing.sub', { n: s.day })} ${t('closing.count', { n: st.delivered })}</p></div><div class="row">${s.town.open ? button('go', 'town', icon('ui_map', 36) + t(this.town.canCelebrate ? 'closing.feast' : 'closing.town'), this.town.canCelebrate ? 'glow' : 'b') : ''}${button('open', 'decor', icon('ui_decor', 36) + t('decor'), 'g')}</div></div>
+    <div class="cols three"><div class="box ledger">${this.ledger()}</div>
+    <div class="box l"><div class="guests">${guests}</div>${stat(t('sum.hearts'), icon('ui_heart', 24) + '+' + FRIENDS.reduce((a, x) => a + (st.guests[x.id] ?? 0), 0), 'total')}</div>
+    <div class="box v ledger">${this.gains()}</div></div>
+    <div class="cols"><div class="box s tipbox"><div class="row tight">${icon('ui_basket', 46)}<div><b>${t('tip.title')}</b><p>${t('tip.desc', { n: num(c.tipAmount * (st.tipDoubled ? 2 : 1)) })}</p></div></div><div class="row wrap tips">${st.tipTaken ? (st.tipDoubled ? '' : tag('ui_check', t('tip.got'), 30)) : button('tip', '', icon('ui_coin', 26) + t('tip.take'), 'sm')}${this.pays('tip', BAL.tipDew, st.tipDoubled, t('tip.double', { n: BAL.tipDew }))}</div></div>
     <div class="box y">${g ? `<b>${t('closing.goal')}</b><div class="row sp"><span>${g.text}</span><span class="row tight">${g.coins + g.petals ? '' : t('lot.free')}${g.coins ? tag('ui_coin', num(g.coins), 26, lack(s.coins, g.coins)) : ''}${g.petals ? tag('ui_petal', num(g.petals), 26, lack(s.town.petals, g.petals)) : ''}</span></div>` : ''}<p class="small">${t('closing.tomorrow')}${tm.crop ? t('crop.' + tm.crop.id) : tm.recipe ? productName(tm.recipe.id) : t('closing.calm')}</p></div></div>
     <div class="row end">${button('night', '', icon('ui_moon', 34) + t('next'))}</div>`, false, '#F6A98F')
   }

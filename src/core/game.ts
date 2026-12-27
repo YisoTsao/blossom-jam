@@ -2,7 +2,7 @@ import { BAL, CROPS, DECOR, FRIENDS, MOODS, RECIPES, STATIONS, crop, customer, d
 import { mix, rng } from './rng'
 import { emptyStats } from './save'
 import { Town } from './town'
-import type { BlockReason, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV4, StationId } from './types'
+import type { BlockReason, CoinSource, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV5, StationId } from './types'
 
 export type Stage = 'empty' | 'sprout' | 'bud' | 'ripe'
 export interface GameOptions { now?: () => number; today?: () => string }
@@ -16,7 +16,7 @@ export class Game {
   private real: () => number
   private today: () => string
   readonly town: Town
-  constructor(public save: SaveV4, o: GameOptions = {}) {
+  constructor(public save: SaveV5, o: GameOptions = {}) {
     this.real = o.now ?? Date.now
     this.today = o.today ?? (() => day(this.real()))
     this.town = new Town(this)
@@ -67,12 +67,14 @@ export class Game {
   }
 
   // ---- garden ----
-  plant(i: number, id: string) {
+  /** Plots with something still growing: the only ones water can help. */
+  get growing() { return this.s.plots.flatMap((p, i) => (i < this.s.plotCount && p.crop && this.stage(i) !== 'ripe' ? [i] : [])) }
+  plant(i: number, id: string, byHand = true) {
     const s = this.s, p = s.plots[i], cost = this.seedPrice(id)
     if (i >= s.plotCount || p.crop || !this.seedOpen(id)) return false
     if (s.coins < cost) this.rescue()
     if (s.coins < cost) return this.block('seed', id)
-    s.coins -= cost; s.stats.seeds += cost
+    this.flow(-cost, 'seeds'); s.stats.seeds += cost; if (byHand) s.lastSeed = id
     p.crop = id; p.last = id; p.plantedAt = s.time; p.growMs = crop(id).growSec * 1000 * (1 - this.town.perk('fountain')) * (s.sprinkler ? BAL.sprinklerGrowth : 1)
     this.emit({ type: 'planted', plot: i, crop: id, cost })
     return true
@@ -82,20 +84,39 @@ export class Game {
   /** Never a dead end: a neighbour lends seed money once a day, and after that hands over two daisies whenever needed. */
   rescue() {
     const s = this.s; if (!this.broke) return false
-    if (!s.today.rescue) { s.today.rescue = true; s.coins += BAL.rescueCoins; this.emit({ type: 'rescue', coins: BAL.rescueCoins }); return true }
+    if (!s.today.rescue) { s.today.rescue = true; this.flow(BAL.rescueCoins, 'rescue'); this.emit({ type: 'rescue', coins: BAL.rescueCoins }); return true }
     if (s.shelf.some(Boolean)) return false
     this.giveDaisies(); return true
   }
   private giveDaisies() { const s = this.s; s.inventory.daisy = this.have('daisy') + 2; s.bound += 2; this.emit({ type: 'gifted', crop: 'daisy', amount: 2, why: 'bound' }) }
-  /** Empty plots that remember what grew there. */
-  get replantable() { return this.s.plots.flatMap((p, i) => (i < this.s.plotCount && !p.crop && p.last && this.seedOpen(p.last) ? [i] : [])) }
-  /** Plants as many remembered crops as the purse allows. */
+  /**
+   * What Replant is about to do, plot by plot, so the button, the preview and the planting always agree.
+   * A plot gets its own crop back. New ground gets what the waiting guests lack most, or else the seed last planted by hand.
+   */
+  replantPlan() {
+    const s = this.s, plots = s.plots.slice(0, s.plotCount), own = (i: number) => { const l = plots[i].last; return l && this.seedOpen(l) ? l : null }
+    const empty = plots.flatMap((p, i) => (p.crop ? [] : [i])), lack = this.lacking(); for (const i of empty) { const l = own(i); if (l && lack[l]) lack[l]-- }
+    const usual = [s.lastSeed, ...plots.filter((p) => p.last).sort((a, b) => b.plantedAt - a.plantedAt).map((p) => p.last), 'daisy'].find((c) => c && this.seedOpen(c))!
+    const wish = () => { const c = Object.keys(lack).filter((k) => lack[k] > 0 && this.seedOpen(k)).sort((a, b) => lack[b] - lack[a])[0]; if (c) lack[c]--; return c ?? usual }
+    let left = s.coins
+    const items = empty.map((plot) => { const crop = own(plot) ?? wish(), price = this.seedPrice(crop), ok = price <= left; if (ok) left -= price; return { plot, crop, price, ok } }), go = items.filter((x) => x.ok)
+    return { items, planted: go.length, missed: items.length - go.length, cost: s.coins - left, total: items.reduce((a, x) => a + x.price, 0) }
+  }
+  /** Crops the waiting guests still need, after everything already made, picked or growing. */
+  private lacking() {
+    const s = this.s, stock = this.stock, want = s.orders.flatMap((o) => {
+      if (!o) return []
+      if (o.kind !== 'mood') return this.ordered(o)
+      const fit = this.recipes.filter((r) => r.moods.includes(o.mood!)).sort((a, b) => a.price - b.price); return fit.length ? [(fit.find((r) => stock.includes(r.id)) ?? fit[0]).id] : []
+    })
+    return this.short(want, stock)
+  }
+  /** Carries out the plan. */
   replantAll() {
-    let planted = 0, missed = 0, cost = 0
-    const list = this.replantable; if (list.length) this.rescue()
-    for (const i of list) { const l = this.s.plots[i].last!, c = this.seedPrice(l); if (this.s.coins < c) missed++; else if (this.plant(i, l)) { planted++; cost += c } }
-    if (missed && !planted) this.block('seed', this.s.plots[list[0]].last!)
-    return { planted, missed, cost }
+    if (this.replantPlan().items.length) this.rescue()
+    const p = this.replantPlan(); for (const x of p.items) if (x.ok) this.plant(x.plot, x.crop, false)
+    if (p.missed && !p.planted) this.block('seed', p.items[0].crop)
+    return { planted: p.planted, missed: p.missed, cost: p.cost }
   }
   /** combo: how many plots this swipe has harvested so far, including this one. */
   harvest(i: number, combo: number) {
@@ -175,9 +196,11 @@ export class Game {
   sellShelf(i: number) {
     const p = this.s.shelf[i]; if (!p) return false
     const c = p.bound ? 0 : sellPrice(p.recipe, p.tier)
-    this.s.shelf[i] = null; this.earn(c); this.emit({ type: 'sold', shelf: i, coins: c }); return true
+    this.s.shelf[i] = null; this.earn(c, 'sale'); this.emit({ type: 'sold', shelf: i, coins: c }); return true
   }
-  earn(c: number) { this.s.coins += c; this.s.stats.income += c }
+  /** The only place coins move, so the evening's list always adds up to the purse. */
+  flow(n: number, from: CoinSource, run: RunState = this.s) { if (!n) return; run.coins += n; run.stats.coins[from] = (run.stats.coins[from] ?? 0) + n }
+  earn(c: number, from: CoinSource) { this.flow(c, from); this.s.stats.income += c }
 
   // ---- orders ----
   get waiting() { return this.s.orders.filter(Boolean).length }
@@ -196,17 +219,23 @@ export class Game {
   }
   /** Coins for the seeds this order still needs, after counting the shelf, the stations, the basket and the garden. */
   costOf(o: Order) {
-    const s = this.s, stock = [...s.shelf.flatMap((p) => (p ? Array(p.tier).fill(p.recipe) as string[] : [])), ...STATIONS.flatMap((st) => s.jobs[st].map((j) => j.recipe))]
+    const stock = this.stock
     const cheap = (list: Recipe[]) => Math.min(...list.map((r) => this.missingCost([r.id], stock)))
     if (o.kind === 'mood') return cheap(this.recipes.filter((r) => r.moods.includes(o.mood!)))
-    return this.missingCost(o.kind === 'item' ? [o.recipe!] : o.kind === 'gift' ? [o.recipe!, o.recipe!].slice(o.got!.filter(Boolean).length) : o.items!.filter((_, i) => !o.got![i]), stock)
+    return this.missingCost(this.ordered(o), stock)
   }
-  private missingCost(want: string[], stock: string[]) {
+  /** Single gifts on the shelf or at a station. */
+  private get stock() { const s = this.s; return [...s.shelf.flatMap((p) => (p ? Array(p.tier).fill(p.recipe) as string[] : [])), ...STATIONS.flatMap((st) => s.jobs[st].map((j) => j.recipe))] }
+  /** Single gifts a named order still waits for. */
+  private ordered(o: Order) { return o.kind === 'item' ? [o.recipe!] : o.kind === 'gift' ? [o.recipe!, o.recipe!].slice(o.got!.filter(Boolean).length) : o.items!.filter((_, i) => !o.got![i]) }
+  private short(want: string[], stock: string[]) {
     const left = [...stock], need: Record<string, number> = {}
     for (const r of want) { const k = left.indexOf(r); if (k >= 0) left.splice(k, 1); else for (const [c, n] of Object.entries(recipe(r).inputs)) need[c] = (need[c] ?? 0) + n }
-    let sum = 0
-    for (const [c, n] of Object.entries(need)) { const short = n - this.have(c) - this.s.plots.filter((p) => p.crop === c).length; if (short > 0) sum += this.seedOpen(c) || (c === 'strawberry' && this.s.day === 1) ? short * this.seedPrice(c) : Infinity }
-    return sum
+    for (const c in need) { need[c] -= this.have(c) + this.s.plots.filter((p) => p.crop === c).length; if (need[c] <= 0) delete need[c] }
+    return need
+  }
+  private missingCost(want: string[], stock: string[]) {
+    return Object.entries(this.short(want, stock)).reduce((sum, [c, n]) => sum + (this.seedOpen(c) || (c === 'strawberry' && this.s.day === 1) ? n * this.seedPrice(c) : Infinity), 0)
   }
   reachable(o: Order) { return this.costOf(o) <= this.s.coins }
   private plain(o: Order): Order { return { uid: o.uid, customer: o.customer, kind: 'item', recipe: 'spring_posy' } }
@@ -264,6 +293,11 @@ export class Game {
     if (o.kind === 'gift') { const box = all.filter((i) => this.s.shelf[i]!.tier === 2); return box.length ? box : all }
     return o.kind === 'big' ? all.slice(0, 1) : all
   }
+  /** Who Deliver serves: the guest the player picked, or else the least patient one whose gift is ready. Mood orders are the player's own choice, so they never step in. */
+  nextGuest(picked = -1) {
+    const s = this.s, ok = s.orders.flatMap((o, i) => (o && o.kind !== 'mood' && this.matches(i).length ? [i] : [])), left = (i: number) => this.patience(s.orders[i]!).hearts
+    return ok.find((i) => s.orders[i]!.uid === picked) ?? ok.sort((a, b) => left(a) - left(b) || (s.orders[a]!.arrivedAt ?? 0) - (s.orders[b]!.arrivedAt ?? 0))[0] ?? -1
+  }
   /** Why an order cannot be handed over yet. */
   missingStep(o: Order): 'making' | 'make' | 'full' {
     const ok = (r: string) => (o.kind === 'mood' ? recipe(r).moods.includes(o.mood!) : this.wants(o).some((w) => w.recipe === r))
@@ -288,11 +322,13 @@ export class Game {
     const left = this.s.streak ? Math.max(0, BAL.comboSec - (this.s.guest - this.s.lastDeliverAt) / 1000) : 0, n = left > 0 ? this.s.streak : 0
     return { n, left, mult: Math.min(BAL.comboMax, 1 + BAL.comboStep * n) }
   }
+  /** What one gift pays before patience and combo, town included. */
+  fullPrice(r: Recipe) { return Math.round(priceOf(r.id, 1) * this.town.bonus + 1e-6) }
   quote(o: Order, p: Product) {
     const right = o.kind === 'mood', featured = right && !!this.featured && o.mood === this.featured
     const plain = o.kind === 'big' ? o.items!.reduce((a, r) => a + priceOf(r, 1), 0) : o.kind === 'gift' ? (p.tier === 2 ? priceOf(p.recipe, 2) : priceOf(p.recipe, 1) * 2) : priceOf(p.recipe, 1)
-    const all = plain * this.town.bonus, base = o.first ? plain : Math.round(all + 1e-6), coins = o.first ? plain : Math.round(all * (1 + this.patience(o).bonus) * this.combo.mult + 1e-6)
-    return { base, coins, tip: coins - base, hearts: (o.kind === 'big' ? BAL.bigHearts : right ? BAL.moodHearts : 1) * (featured ? 2 : 1), featured }
+    const all = plain * this.town.bonus, quick = all * (1 + this.patience(o).bonus), whole = (x: number) => (o.first ? plain : Math.round(x + 1e-6)), base = whole(all), coins = whole(quick * this.combo.mult)
+    return { base, coins, tip: coins - base, parts: { base: plain, town: base - plain, patience: whole(quick) - base, combo: coins - whole(quick) }, hearts: (o.kind === 'big' ? BAL.bigHearts : right ? BAL.moodHearts : 1) * (featured ? 2 : 1), featured }
   }
   /** Checks everything first, then changes the state in one go. Views hear about it afterwards. */
   deliver(slot: number, shelf: number) {
@@ -308,10 +344,10 @@ export class Game {
     const q = this.quote(o, p)
     s.streak = this.combo.n + 1; s.lastDeliverAt = s.guest
     s.shelf[shelf] = null; s.orders[slot] = null; s.ordersDone++
-    this.earn(q.coins); s.stats.orders += q.coins; s.stats.tips += q.tip; s.stats.delivered++
-    s.stats.guests[o.customer] = (s.stats.guests[o.customer] ?? 0) + q.hearts; s.stats.hearts += q.hearts
+    const { parts, ...paid } = q; for (const k of ['base', 'town', 'patience', 'combo'] as const) this.earn(parts[k], k)
+    s.stats.orders += q.coins; s.stats.tips += q.tip; s.stats.delivered++
     if (o.kind === 'mood') { s.stats.moodRight++; for (const m of recipe(p.recipe).moods) if (!s.codex.moods.includes(m)) s.codex.moods.push(m) }
-    this.emit({ type: 'delivered', slot, order: o, product: p, ...q, shelf })
+    this.emit({ type: 'delivered', slot, order: o, product: p, ...paid, shelf })
     if (o.wish) this.star(o.mood!)
     this.love(o.customer, q.hearts, slot)
     this.dayEvents(o, p)
@@ -330,6 +366,7 @@ export class Game {
   /** Hearts belong to one neighbour each. Milestones pay once, because hearts are never spent. */
   love(id: string, n: number, slot?: number) {
     const s = this.s, c = customer(id), before = this.friendshipStep(id)
+    s.stats.guests[id] = (s.stats.guests[id] ?? 0) + n; s.stats.hearts += n
     s.hearts += n; s.friendship[id] = (s.friendship[id] ?? 0) + n
     for (let k = before + 1; k <= this.friendshipStep(id); k++) {
       if (!s.codex.stories.includes(`${id}:${k}`)) s.codex.stories.push(`${id}:${k}`)
@@ -352,7 +389,7 @@ export class Game {
   claimBasket(b: { id: string; dew: number; coins: number }, triple: boolean) {
     if (this.save.externalClaims.includes(b.id) || (triple && !this.spendDew(BAL.basketTripleDew))) return false
     if (triple && this.save.opening) this.save.opening.dew = Math.max(0, this.save.opening.dew - BAL.basketTripleDew)
-    this.external(b.id, (r) => { r.dew += b.dew; r.coins += b.coins * (triple ? 3 : 1) }); this.touch(); this.emit({ type: 'state' }); return true
+    this.external(b.id, (r) => { r.dew += b.dew; r.stats.dew.away += b.dew; this.flow(b.coins * (triple ? 3 : 1), 'basket', r) }); this.touch(); this.emit({ type: 'state' }); return true
   }
   touch() { this.save.seenAt = Math.max(this.save.seenAt, this.real()) }
 
@@ -368,7 +405,7 @@ export class Game {
   nextDay() {
     const s = this.s; if (s.phase !== 'CLOSING') return false
     this.takeTip() // an untouched jar is never lost
-    s.day++; s.phase = 'MORNING'; s.ordersDone = 0; s.ordersSpawned = 0; s.orders = [null, null, null]; s.dewToday = 0; s.streak = 0; s.sprinkler = false; s.today = {}; s.stats = emptyStats()
+    s.day++; s.phase = 'MORNING'; s.ordersDone = 0; s.ordersSpawned = 0; s.orders = [null, null, null]; s.dewToday = 0; s.streak = 0; s.sprinkler = false; s.today = {}; s.stats = emptyStats(s.coins)
     s.paid = s.paid.filter((k) => !k.startsWith('day/')) // that day is closed for good
     this.town.newDay()
     this.emit({ type: 'phase', phase: 'MORNING' }); return true
@@ -383,27 +420,34 @@ export class Game {
     this.save.run = copy(this.save.opening!); this.emit({ type: 'phase', phase: 'SERVICE', restarted: true }); return true
   }
   spendDew(n: number) { if (this.s.dew < n) return this.block('dew'); this.s.dew -= n; return true }
-  useSprinkler() { const s = this.s; if (s.phase !== 'MORNING' || s.sprinkler || !this.spendDew(BAL.sprinklerDew)) return false; s.sprinkler = true; this.emit({ type: 'upgraded', what: 'sprinkler' }); return true }
+  /** Halves the time left on everything growing now, and the growing time of whatever is planted later today. */
+  useSprinkler() {
+    const s = this.s; if (s.phase === 'CLOSING' || s.sprinkler) return false
+    const plots = this.growing; if (!plots.length) return this.block('growing')
+    if (!this.spendDew(BAL.sprinklerDew)) return false
+    for (const i of plots) { const p = s.plots[i]; p.growMs -= (p.plantedAt + p.growMs - s.time) * (1 - BAL.sprinklerGrowth) }
+    s.sprinkler = true; this.emit({ type: 'upgraded', what: 'sprinkler' }); return true
+  }
   /** A fifth of what the guests paid today. Sales, repairs and gifts from the town do not count. */
   get tipAmount() { return Math.floor(this.s.stats.orders * BAL.tipShare) }
-  takeTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipTaken) return false; s.stats.tipTaken = true; s.coins += this.tipAmount; this.emit({ type: 'upgraded', what: 'tip' }); return true }
+  takeTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipTaken) return false; s.stats.tipTaken = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
   /** Dewdrops double the jar: takes it if needed, then adds the same amount again. */
-  doubleTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipDoubled || !this.spendDew(BAL.tipDew)) return false; this.takeTip(); s.stats.tipDoubled = true; s.coins += this.tipAmount; this.emit({ type: 'upgraded', what: 'tip' }); return true }
+  doubleTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipDoubled || !this.spendDew(BAL.tipDew)) return false; this.takeTip(); s.stats.tipDoubled = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
 
   // ---- shop ----
   /** Gardens of nine plots come from version 1 to 3; they go straight to twelve. */
   get plotUpgrade() { const n = this.s.plotCount; return BAL.plotUpgrades.find((u) => u.to > (n === 9 ? 10 : n)) ?? null }
   get shelfUpgrade() { return BAL.shelfUpgrades.find((u) => u.to > this.s.shelfOpen) ?? null }
   get workUpgrade() { return BAL.workUpgrades.find((u) => u.to > this.s.work) ?? null }
-  pay(c: number) { if (this.s.coins < c) return this.block('coins'); this.s.coins -= c; return true }
+  pay(c: number, on: CoinSource) { if (this.s.coins < c) return this.block('coins'); this.flow(-c, on); return true }
   buy(what: 'plots' | 'shelf' | 'work') {
-    const u = what === 'plots' ? this.plotUpgrade : what === 'shelf' ? this.shelfUpgrade : this.workUpgrade; if (!u || !this.pay(u.price)) return false
+    const u = what === 'plots' ? this.plotUpgrade : what === 'shelf' ? this.shelfUpgrade : this.workUpgrade; if (!u || !this.pay(u.price, 'grow')) return false
     if (what === 'plots') this.s.plotCount = u.to; else if (what === 'shelf') this.s.shelfOpen = u.to; else this.s.work = u.to
     this.emit({ type: 'upgraded', what }); return true
   }
   chooseDecor(id: string) {
     const d = decorItem(id), own = this.s.decor.owned.includes(id), eq = this.s.decor.equipped
-    if (!own && (d.gift || d.season !== undefined || !this.pay(d.price))) return false
+    if (!own && (d.gift || d.season !== undefined || !this.pay(d.price, 'decor'))) return false
     if (!own) this.s.decor.owned.push(id)
     if (own && (d.slot === 'ground' || d.slot === 'mat') && eq[d.slot] === id) delete eq[d.slot]
     else eq[d.slot as DecorSlot] = id
