@@ -1,31 +1,39 @@
 import type { TownState } from './town'
 export type Mood = 'cheer' | 'thanks' | 'blessing' | 'love' | 'calm' | 'miss'
-export type StationId = 'bench' | 'pot'
-export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground'
+export type StationId = 'bench' | 'pot' | 'tea'
+export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground' | 'mat'
 export type Phase = 'MORNING' | 'SERVICE' | 'CLOSING'
-export interface Crop { id: string; growSec: number; seed: number; sell: number; unlockDay: number }
-export interface Recipe { id: string; station: StationId; craftSec: number; inputs: Record<string, number>; basePrice: number; moods: Mood[]; unlockDay: number }
-export interface Decor { id: string; slot: DecorSlot; price: number; theme?: string; gift?: string }
-export interface Customer { id: string; regular: boolean; moods: Mood[]; gift?: string }
-/** growMs is stored per planting so a sprinkler never changes the past. */
+export interface Crop { id: string; growSec: number; seed: number; unlockDay: number; season?: number }
+export interface Recipe { id: string; station: StationId; craftSec: number; inputs: Record<string, number>; price: number; moods: Mood[]; unlockDay: number; season?: number }
+export interface Decor { id: string; slot: DecorSlot; price: number; theme?: string; gift?: string; season?: number }
+/** away: characters from earlier versions. Their hearts, stories and gifts stay in the book, but they no longer queue. */
+export interface Customer { id: string; moods: Mood[]; gift?: string; accept?: string[]; away?: boolean }
+/** plantedAt and Job.at are play time (RunState.time), so nothing grows while the game is in the background. */
 export interface Plot { crop: string | null; plantedAt: number; growMs: number; last: string | null }
-export interface Product { recipe: string; tier: 1 | 2 }
-export interface Job { recipe: string; startedAt: number }
+/** bound: made from emergency flowers, so it can be given away but never sold. */
+export interface Product { recipe: string; tier: 1 | 2; bound?: boolean }
+export interface Job { recipe: string; at: number; ms: number; bound?: boolean }
 export interface Order {
-  uid: number; customer: string; kind: 'item' | 'mood' | 'big'
-  /** Clock time of arrival, for the patience hearts. */
+  uid: number; customer: string
+  /** item: named. mood: any gift with the right meaning. big: two different things. gift: a gift box, or two of the same. */
+  kind: 'item' | 'mood' | 'big' | 'gift'
+  /** Guest time of arrival, for the patience hearts. */
   arrivedAt?: number
-  /** Big orders: two gifts, handed over one at a time and paid together. */
   items?: string[]; got?: boolean[]
-  recipe?: string; tier: 1 | 2; mood?: Mood; line?: number; wish?: boolean
+  recipe?: string; mood?: Mood; line?: number; wish?: boolean
+  /** The very first order never runs a patience clock and always pays the same. */
+  first?: boolean
 }
-export interface DewLog { close: number; orders: number; friend: number; swipe: number }
-export interface DayStats { income: number; tips: number; seeds: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; friends: Record<string, number>; rawSold: number; tipTaken: boolean; bestCombo: number }
+export interface DewLog { orders: number; friend: number; swipe: number }
+export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number }
 export interface Settings { music: number; sfx: number; reducedMotion: boolean; highContrast: boolean; locale: 'en' | 'zh' | null }
-export interface SaveState {
-  version: number
+/** Everything that "Restart Day" rolls back. */
+export interface RunState {
   phase: Phase
   day: number
+  seed: number
+  /** Milliseconds of play. Crops and crafts run on `time`, patience and the combo on `guest`. */
+  time: number; guest: number
   ordersDone: number
   ordersSpawned: number
   coins: number
@@ -34,14 +42,16 @@ export interface SaveState {
   dewToday: number
   plotCount: number
   shelfOpen: number
-  /** Quick deliveries in a row, and when the last one happened. */
+  /** How many jobs each station can line up. */
+  work: number
   streak: number
   lastDeliverAt: number
   plots: Plot[]
   inventory: Record<string, number>
+  /** Emergency daisies in the inventory. */
+  bound: number
   shelf: (Product | null)[]
-  stations: Record<StationId, number>
-  jobs: Record<StationId, (Job | null)[]>
+  jobs: Record<StationId, Job[]>
   orders: (Order | null)[]
   nextUid: number
   friendship: Record<string, number>
@@ -50,31 +60,55 @@ export interface SaveState {
   stickers: Partial<Record<Mood, number>>
   wishDate: string
   sprinkler: boolean
+  /** Things that happen at most once a day. */
+  today: { rescue?: boolean; event?: boolean; market?: number }
+  /** Payments already made, by key. Finished days are dropped, because a closed day can never be replayed. */
+  paid: string[]
   stats: DayStats
   lastIncome: number
   tutorial: number
-  settings: Settings
-  lastSeenAt: number
-  /** Added in version 3: the town map, its two games and the seasons. */
   town: TownState
 }
+export interface SaveV4 {
+  revision: number
+  version: 4
+  savedAt: number
+  /** Last moment the player was here, by the wall clock. Never moves backwards. */
+  seenAt: number
+  run: RunState
+  /** The run as it was when today's shop opened. Null when it is not known, for example right after an update. */
+  opening: RunState | null
+  settings: Settings
+  /** Real-world rewards that a restart must neither remove nor hand out again. */
+  externalClaims: string[]
+  /** What older versions knew and this one does not use, kept word for word. */
+  legacy: { from?: number; stations?: StationId[]; lots?: Record<string, number>; seasons?: number; unknown?: Record<string, unknown> }
+}
+export type BlockReason = 'ingredients' | 'station' | 'shelf' | 'coins' | 'seed' | 'dew' | 'wait'
 export type GameEvent =
   | { type: 'planted'; plot: number; crop: string; cost: number }
-  | { type: 'harvested'; plot: number; crop: string; combo: number }
+  | { type: 'harvested'; plot: number; crop: string; combo: number; amount: number }
   | { type: 'dew'; amount: number; slot?: number }
   | { type: 'rescue'; coins: number }
+  | { type: 'gifted'; crop: string; amount: number; why: 'bound' | 'spring' }
+  | { type: 'rain' }
+  | { type: 'market'; petals: number; decor?: string }
   | { type: 'partial'; slot: number; product: Product; shelf: number }
   | { type: 'craftStarted'; station: StationId; slot: number; recipe: string }
-  | { type: 'craftCollected'; station: StationId; slot: number; recipe: string; shelf: number }
-  | { type: 'delivered'; slot: number; order: Order; product: Product; result: 'exact' | 'right' | 'other'; coins: number; base: number; tip: number; hearts: number; shelf: number; featured: boolean }
-  | { type: 'refused'; slot: number; reason: 'wrong' | 'empty' }
+  | { type: 'craftCollected'; station: StationId; recipe: string; shelf: number }
+  | { type: 'craftCancelled'; station: StationId; recipe: string }
+  | { type: 'delivered'; slot: number; order: Order; product: Product; coins: number; base: number; tip: number; hearts: number; shelf: number; featured: boolean }
+  | { type: 'refused'; slot: number; reason: 'wrong' | 'empty' | 'mood' }
   | { type: 'orderArrived'; slot: number; order: Order }
+  | { type: 'orderSwapped'; slot: number; order: Order }
   | { type: 'merged'; from: number; to: number; recipe: string }
+  | { type: 'split'; from: number; to: number; recipe: string }
   | { type: 'sold'; shelf: number; coins: number }
   | { type: 'story'; customer: string; step: number; gift?: string }
   | { type: 'sticker'; mood: Mood }
-  | { type: 'phase'; phase: Phase }
+  | { type: 'phase'; phase: Phase; restarted?: boolean }
   | { type: 'upgraded'; what: string }
+  | { type: 'ripened'; plot: number }
   | { type: 'decor'; id: string; bought: boolean }
-  | { type: 'blocked'; reason: 'ingredients' | 'station' | 'shelf' | 'coins' | 'seed' | 'dew'; crop?: string }
+  | { type: 'blocked'; reason: BlockReason; crop?: string }
   | { type: 'state' }

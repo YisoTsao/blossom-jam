@@ -1,27 +1,30 @@
 /** Jam pot: drop fruit, two of a kind melt into the next one. Plain circle physics, no engine, no DOM. */
+import { draw } from './rng'
 export const POT = { x: 410, w: 460, floor: 664, line: 196, dropY: 112 }
 export const RADII = [18, 24, 31, 39, 48, 58, 69, 81, 94, 108]
 export const TOP = RADII.length - 1
 export interface Fruit { id: number; tier: number; x: number; y: number; vx: number; vy: number; a: number; age: number }
-export interface DropRun { fruits: Fruit[]; next: number; after: number; score: number; petals: number; bestTier: number; over: boolean; danger: number; nextId: number }
+export interface DropRun { fruits: Fruit[]; next: number; after: number; score: number; petals: number; bestTier: number; over: boolean; danger: number; nextId: number; rng: number; shaken?: boolean }
 export type DropEvent = { type: 'merge'; x: number; y: number; tier: number; points: number; ids: [number, number]; chain: number } | { type: 'over' }
 const STEP = 1 / 120, G = 1500
 /** Smaller fruit come up more often, and nothing above a plum is ever dealt. */
 const DEAL = [0, 0, 0, 1, 1, 1, 2, 2, 3]
 export const dealFruit = (random: () => number) => DEAL[Math.min(DEAL.length - 1, Math.floor(random() * DEAL.length))]
-export const newDrop = (random: () => number): DropRun => ({ fruits: [], next: 0, after: dealFruit(random), score: 0, petals: 0, bestTier: 0, over: false, danger: 0, nextId: 1 })
+/** The first pair is always two blueberries, so the first merge teaches itself. */
+export const newDrop = (seed: number): DropRun => ({ fruits: [], next: 0, after: 0, rng: seed, score: 0, petals: 0, bestTier: 0, over: false, danger: 0, nextId: 1 })
 /** Points for making this tier: 3, 6, 10, 15 and so on. */
 export const mergePoints = (tier: number) => ((tier + 1) * (tier + 2)) / 2
 export const clampX = (x: number, tier: number) => Math.min(POT.x + POT.w - RADII[tier], Math.max(POT.x + RADII[tier], x))
 
-export function dropFruit(r: DropRun, x: number, random: () => number) {
+export function dropFruit(r: DropRun, x: number) {
   if (r.over) return null
+  const random = () => draw(r)
   const tier = r.next, f: Fruit = { id: r.nextId++, tier, x: clampX(x, tier) + (random() - 0.5) * 0.4, y: POT.dropY, vx: 0, vy: 260, a: 0, age: 0 }
   r.fruits.push(f); r.next = r.after; r.after = dealFruit(random)
   return f
 }
 /** Tosses everything upwards and sideways to loosen a stuck pile. */
-export function shakePot(r: DropRun, random: () => number) { for (const f of r.fruits) { f.vy -= 380 + random() * 260; f.vx += (random() - 0.5) * 620; f.age = 0 } r.danger = 0 }
+export function shakePot(r: DropRun) { const random = () => draw(r); for (const f of r.fruits) { f.vy -= 380 + random() * 260; f.vx += (random() - 0.5) * 620; f.age = 0 } r.danger = 0 }
 
 let left = 0
 /** Advances by dt seconds. Returns what happened, in order. */

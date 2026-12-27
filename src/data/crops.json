@@ -1,8 +1,12 @@
 [
-  { "id": "daisy", "growSec": 15, "seed": 3, "sell": 5, "unlockDay": 1 },
-  { "id": "strawberry", "growSec": 25, "seed": 5, "sell": 8, "unlockDay": 1 },
-  { "id": "peony", "growSec": 45, "seed": 10, "sell": 16, "unlockDay": 2 },
-  { "id": "tulip", "growSec": 35, "seed": 7, "sell": 12, "unlockDay": 4 },
-  { "id": "lavender", "growSec": 60, "seed": 12, "sell": 20, "unlockDay": 6 },
-  { "id": "blueberry", "growSec": 90, "seed": 18, "sell": 30, "unlockDay": 8 }
+  { "id": "daisy", "growSec": 5, "seed": 3, "unlockDay": 1 },
+  { "id": "strawberry", "growSec": 8, "seed": 5, "unlockDay": 1 },
+  { "id": "peony", "growSec": 14, "seed": 10, "unlockDay": 2 },
+  { "id": "tulip", "growSec": 10, "seed": 7, "unlockDay": 4 },
+  { "id": "lavender", "growSec": 18, "seed": 12, "unlockDay": 6 },
+  { "id": "blueberry", "growSec": 22, "seed": 18, "unlockDay": 8 },
+  { "id": "cherry", "growSec": 8, "seed": 6, "unlockDay": 1, "season": 0 },
+  { "id": "watermelon", "growSec": 12, "seed": 9, "unlockDay": 1, "season": 1 },
+  { "id": "apple", "growSec": 14, "seed": 12, "unlockDay": 1, "season": 2 },
+  { "id": "winterberry", "growSec": 16, "seed": 12, "unlockDay": 1, "season": 3 }
 ]

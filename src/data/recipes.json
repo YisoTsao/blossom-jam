@@ -1,10 +1,18 @@
 [
-  { "id": "spring_posy", "station": "bench", "craftSec": 3, "inputs": { "daisy": 2 }, "basePrice": 16, "moods": ["cheer"], "unlockDay": 1 },
-  { "id": "strawberry_jam", "station": "pot", "craftSec": 5, "inputs": { "strawberry": 2 }, "basePrice": 26, "moods": ["thanks"], "unlockDay": 1 },
-  { "id": "peony_berry_tea", "station": "pot", "craftSec": 6, "inputs": { "peony": 1, "strawberry": 1 }, "basePrice": 48, "moods": ["blessing"], "unlockDay": 2 },
-  { "id": "sweetheart_bouquet", "station": "bench", "craftSec": 5, "inputs": { "tulip": 2, "daisy": 1 }, "basePrice": 58, "moods": ["love"], "unlockDay": 4 },
-  { "id": "lavender_goodnight_tea", "station": "pot", "craftSec": 6, "inputs": { "lavender": 1, "daisy": 1 }, "basePrice": 50, "moods": ["calm"], "unlockDay": 6 },
-  { "id": "peony_ceremony_bouquet", "station": "bench", "craftSec": 8, "inputs": { "peony": 2, "lavender": 1 }, "basePrice": 104, "moods": ["blessing", "love"], "unlockDay": 7 },
-  { "id": "blueberry_jam", "station": "pot", "craftSec": 8, "inputs": { "blueberry": 2 }, "basePrice": 96, "moods": ["miss"], "unlockDay": 8 },
-  { "id": "moonlight_preserve", "station": "pot", "craftSec": 8, "inputs": { "blueberry": 1, "lavender": 1 }, "basePrice": 100, "moods": ["miss", "calm"], "unlockDay": 9 }
+  { "id": "spring_posy", "station": "bench", "craftSec": 2, "inputs": { "daisy": 2 }, "price": 16, "moods": ["cheer"], "unlockDay": 1 },
+  { "id": "strawberry_jam", "station": "pot", "craftSec": 4, "inputs": { "strawberry": 2 }, "price": 26, "moods": ["thanks"], "unlockDay": 1 },
+  { "id": "celebrate", "station": "bench", "craftSec": 4, "inputs": { "peony": 2 }, "price": 42, "moods": ["blessing"], "unlockDay": 2 },
+  { "id": "peony_berry_tea", "station": "tea", "craftSec": 4, "inputs": { "peony": 1, "strawberry": 1 }, "price": 36, "moods": ["blessing", "thanks"], "unlockDay": 2 },
+  { "id": "new_day", "station": "bench", "craftSec": 3, "inputs": { "daisy": 1, "tulip": 1 }, "price": 28, "moods": ["cheer"], "unlockDay": 4 },
+  { "id": "welcome", "station": "bench", "craftSec": 5, "inputs": { "daisy": 1, "peony": 1, "tulip": 1 }, "price": 54, "moods": ["blessing", "thanks"], "unlockDay": 4 },
+  { "id": "sweetheart_bouquet", "station": "bench", "craftSec": 4, "inputs": { "tulip": 2, "daisy": 1 }, "price": 44, "moods": ["love"], "unlockDay": 5 },
+  { "id": "lavender_goodnight_tea", "station": "tea", "craftSec": 5, "inputs": { "lavender": 1, "daisy": 1 }, "price": 40, "moods": ["calm"], "unlockDay": 6 },
+  { "id": "letter", "station": "bench", "craftSec": 5, "inputs": { "lavender": 1, "tulip": 1 }, "price": 46, "moods": ["calm", "miss"], "unlockDay": 6 },
+  { "id": "peony_ceremony_bouquet", "station": "bench", "craftSec": 5, "inputs": { "peony": 2, "lavender": 1 }, "price": 74, "moods": ["blessing", "love"], "unlockDay": 7 },
+  { "id": "blueberry_jam", "station": "pot", "craftSec": 6, "inputs": { "blueberry": 2 }, "price": 76, "moods": ["miss"], "unlockDay": 8 },
+  { "id": "moonlight_preserve", "station": "pot", "craftSec": 6, "inputs": { "blueberry": 1, "lavender": 1 }, "price": 64, "moods": ["miss", "calm"], "unlockDay": 9 },
+  { "id": "cherry_letter", "station": "bench", "craftSec": 4, "inputs": { "cherry": 1, "daisy": 1 }, "price": 25, "moods": ["cheer", "love"], "unlockDay": 1, "season": 0 },
+  { "id": "berry_smoothie", "station": "pot", "craftSec": 4, "inputs": { "watermelon": 1, "strawberry": 1 }, "price": 34, "moods": ["cheer"], "unlockDay": 1, "season": 1 },
+  { "id": "apple_jam", "station": "pot", "craftSec": 4, "inputs": { "apple": 2 }, "price": 52, "moods": ["thanks", "miss"], "unlockDay": 1, "season": 2 },
+  { "id": "winter_tea", "station": "tea", "craftSec": 4, "inputs": { "winterberry": 1, "daisy": 1 }, "price": 40, "moods": ["calm", "thanks"], "unlockDay": 1, "season": 3 }
 ]

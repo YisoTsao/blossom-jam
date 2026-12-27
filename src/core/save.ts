@@ -1,60 +1,127 @@
-import { BAL, CROPS, DECOR, RECIPES, ordersForDay } from './data'
-import { newTown, readTown } from './town'
-import type { DayStats, SaveState } from './types'
-export const SAVE_VERSION = 3
-export const emptyStats = (): DayStats => ({ income: 0, tips: 0, seeds: 0, guests: {}, dew: { close: 0, orders: 0, friend: 0, swipe: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, friends: {}, rawSold: 0, tipTaken: false, bestCombo: 0 })
+import { BAL, CROPS, CUSTOMERS, DECOR, RECIPES, STATIONS, ordersForDay, recipe } from './data'
+import { mix } from './rng'
+import { LOTS, festivalGoal, newTown, readTown, type LotId } from './town'
+import type { DayStats, Job, Order, Product, RunState, SaveV4, Settings, StationId } from './types'
+export const SAVE_VERSION = 4
+export const emptyStats = (): DayStats => ({ income: 0, orders: 0, tips: 0, seeds: 0, petals: 0, guests: {}, dew: { orders: 0, friend: 0, swipe: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, tipTaken: false, bestCombo: 0 })
+export const defaultSettings = (): Settings => ({ music: 0.6, sfx: 0.9, reducedMotion: false, highContrast: false, locale: null })
 
-export function newGame(now: number): SaveState {
+export function newRun(seed: number): RunState {
   return {
-    version: SAVE_VERSION, phase: 'SERVICE', day: 1, ordersDone: 0, ordersSpawned: 0, coins: 0, hearts: 0, dew: 0, dewToday: 0,
-    plotCount: BAL.startPlots, shelfOpen: BAL.shelfStart, streak: 0, lastDeliverAt: 0,
+    phase: 'SERVICE', day: 1, seed, time: 60000, guest: 0, ordersDone: 0, ordersSpawned: 0, coins: BAL.startCoins, hearts: 0, dew: 0, dewToday: 0,
+    plotCount: BAL.startPlots, shelfOpen: BAL.shelfStart, work: 1, streak: 0, lastDeliverAt: 0,
     // First screen: six daisies already in bloom.
-    plots: Array.from({ length: 12 }, (_, i) => ({ crop: i < BAL.startPlots ? 'daisy' : null, plantedAt: now - 60000, growMs: 15000, last: null })),
-    inventory: {}, shelf: Array(BAL.shelfSlots).fill(null), stations: { bench: 1, pot: 1 }, jobs: { bench: [null, null], pot: [null, null] },
+    plots: Array.from({ length: 12 }, (_, i) => ({ crop: i < BAL.startPlots ? 'daisy' : null, plantedAt: 0, growMs: 5000, last: null })),
+    inventory: {}, bound: 0, shelf: Array(BAL.shelfSlots).fill(null), jobs: { bench: [], pot: [], tea: [] },
     orders: [null, null, null], nextUid: 1, friendship: {},
-    decor: { owned: DECOR.filter((d) => d.price === 0 && !d.gift).map((d) => d.id), equipped: { awning: 'awning_pink', cloth: 'cloth_plain', lights: 'lights_plain', sign: 'sign_plain' } },
-    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', sprinkler: false, stats: emptyStats(), lastIncome: 0, tutorial: 0,
-    settings: { music: 0.6, sfx: 0.9, reducedMotion: false, highContrast: false, locale: null }, lastSeenAt: now, town: newTown(),
+    decor: { owned: DECOR.filter((d) => d.price === 0 && !d.gift && d.season === undefined).map((d) => d.id), equipped: { awning: 'awning_pink', cloth: 'cloth_plain', lights: 'lights_plain', sign: 'sign_plain' } },
+    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', sprinkler: false, today: {}, paid: [], stats: emptyStats(), lastIncome: 0, tutorial: 0, town: newTown(),
   }
 }
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-const num = (v: unknown, d: number, min = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : d)
-
-/** Version 1 (first release) to 2: per-guest hearts, dew log, patience, shelf rows. Never takes anything away. */
-function fromV1(raw: Record<string, unknown>) {
-  const st = (isObj(raw.stats) ? raw.stats : {}) as Partial<DayStats>, guests: Record<string, number> = { ...st.friends }
-  // Version 1 only logged the three regulars. On day one the missing guest is always the hamster.
-  const rest = num(st.hearts, 0) - Object.values(guests).reduce((a, b) => a + b, 0)
-  if (rest > 0) guests[raw.day === 1 ? 'hamster' : 'other'] = rest
-  const dew = emptyStats().dew
-  if (raw.phase === 'CLOSING') { dew.close = BAL.dewClose; dew.orders = BAL.dewAllOrders; raw.dew = num(raw.dew, 0) + dew.close + dew.orders }
-  raw.stats = { ...st, guests, dew }
-  raw.shelfOpen = BAL.shelfSlots // the full shelf was open from the start
-  if (num(raw.tutorial, 0) >= 6 && num(raw.day, 1) > 1) raw.tutorial = 7
+export function newGame(now: number, seed = mix(now, now / 65536)): SaveV4 {
+  const run = newRun(seed)
+  return { revision: 0, version: SAVE_VERSION, savedAt: now, seenAt: now, run, opening: JSON.parse(JSON.stringify(run)), settings: defaultSettings(), externalClaims: [], legacy: {} }
 }
+type Raw = Record<string, unknown>
+const isObj = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v)
+const num = (v: unknown, d: number, min = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(min, v)) : d)
+const int = (v: unknown, d = 0, min = 0) => Math.floor(num(v, d, min))
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const counts = (v: unknown) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).map(([k, n]) => [k, int(n)]).filter(([, n]) => (n as number) > 0)) as Record<string, number>
+const cropIds = new Set(CROPS.map((c) => c.id)), recipeIds = new Set(RECIPES.map((r) => r.id)), decorIds = new Set(DECOR.map((d) => d.id)), people = new Set(CUSTOMERS.map((c) => c.id))
+export type Parsed = { state: 'ok'; save: SaveV4; from: number } | { state: 'damaged' } | { state: 'future' }
 
-/** Returns null when the text cannot be used; the caller keeps the original string. */
-export function parseSave(text: string, now: number): SaveState | null {
+/** Reads any version. Never throws, never guesses: text that is not a save is reported, and the caller keeps the original. */
+export function parseSave(text: string, now: number): Parsed {
   let raw: unknown
-  try { raw = JSON.parse(text) } catch { return null }
-  if (!isObj(raw) || typeof raw.version !== 'number' || raw.version > SAVE_VERSION || !Array.isArray(raw.plots)) return null
-  if (raw.version < 2) fromV1(raw)
-  // Version 2 to 3 only adds the town, which readTown fills in when it is missing.
-  const d = newGame(now)
-  const s = { ...d, ...raw, settings: { ...d.settings, ...(raw.settings as object) }, codex: { ...d.codex, ...(raw.codex as object) }, stats: { ...d.stats, ...(raw.stats as object), dew: { ...d.stats.dew, ...(raw.stats as Partial<DayStats> | undefined)?.dew } }, stations: { ...d.stations, ...(raw.stations as object) }, jobs: { ...d.jobs, ...(raw.jobs as object) }, version: SAVE_VERSION, town: readTown(raw.town) } as SaveState
-  s.day = Math.floor(num(s.day, 1, 1)); s.coins = Math.floor(num(s.coins, 0)); s.dew = Math.floor(num(s.dew, 0)); s.hearts = Math.floor(num(s.hearts, 0))
-  const away = Math.max(0, now - num(s.lastSeenAt, now)) // guests do not lose patience while the game is closed
-  const cropIds = new Set(CROPS.map((c) => c.id)), recipeIds = new Set(RECIPES.map((r) => r.id)), decorIds = new Set(DECOR.map((x) => x.id))
-  s.plotCount = [6, 9, 12].includes(s.plotCount) ? s.plotCount : BAL.startPlots
-  s.shelfOpen = s.shelfOpen >= BAL.shelfSlots || s.shelf?.slice(BAL.shelfStart).some(Boolean) ? BAL.shelfSlots : BAL.shelfStart
-  s.plots = Array.from({ length: 12 }, (_, i) => { const p = s.plots[i]; return p && (p.crop === null || cropIds.has(p.crop)) ? { crop: p.crop, plantedAt: Math.min(num(p.plantedAt, now), now), growMs: num(p.growMs, 15000, 1), last: p.last && cropIds.has(p.last) ? p.last : null } : { crop: null, plantedAt: 0, growMs: 1, last: null } })
-  s.shelf = Array.from({ length: BAL.shelfSlots }, (_, i) => (s.shelf?.[i] && recipeIds.has(s.shelf[i]!.recipe) ? s.shelf[i] : null))
-  for (const k of ['bench', 'pot'] as const) s.jobs[k] = [0, 1].map((i) => { const j = s.jobs[k]?.[i]; return j && recipeIds.has(j.recipe) ? { recipe: j.recipe, startedAt: Math.min(j.startedAt, now) } : null })
-  s.orders = [0, 1, 2].map((i) => { const o = s.orders?.[i]; return o && (o.kind === 'mood' || (o.kind === 'big' ? o.items?.length === 2 && o.got?.length === 2 && o.items.every((r) => recipeIds.has(r)) : recipeIds.has(o.recipe ?? ''))) ? { ...o, arrivedAt: Math.min(now, num(o.arrivedAt, now) + away) } : null })
-  s.streak = Math.floor(num(s.streak, 0)); s.lastDeliverAt = Math.min(now, num(s.lastDeliverAt, 0) + away)
-  s.decor = { owned: (s.decor?.owned ?? []).filter((id) => decorIds.has(id)), equipped: Object.fromEntries(Object.entries(s.decor?.equipped ?? {}).filter(([, id]) => decorIds.has(id as string))) }
-  // The count of filled orders is new, so older saves get the number their finished days add up to.
-  if (!raw.town) s.town.total.delivered = Array.from({ length: s.day - 1 }, (_, i) => ordersForDay(i + 1)).reduce((a, n) => a + n, 0) + Math.floor(num(s.ordersDone, 0))
-  if (!['MORNING', 'SERVICE', 'CLOSING'].includes(s.phase)) s.phase = 'MORNING'
-  return s
+  try { raw = JSON.parse(text) } catch { return { state: 'damaged' } }
+  if (!isObj(raw) || typeof raw.version !== 'number') return { state: 'damaged' }
+  if (raw.version > SAVE_VERSION) return { state: 'future' }
+  try {
+    if (raw.version === 4) { if (!isObj(raw.run) || !Array.isArray(raw.run.plots)) return { state: 'damaged' }; return { state: 'ok', save: readV4(raw, now), from: 4 } }
+    return Array.isArray(raw.plots) ? { state: 'ok', save: fromOld(raw, now), from: raw.version } : { state: 'damaged' }
+  } catch (e) { console.warn('save could not be read', e); return { state: 'damaged' } }
 }
+function readV4(raw: Raw, now: number): SaveV4 {
+  const st = isObj(raw.settings) ? raw.settings : {}, seen = Math.min(num(raw.seenAt, now), now)
+  return {
+    revision: int(raw.revision), version: 4, savedAt: num(raw.savedAt, now), seenAt: seen, run: readRun(raw.run as Raw), opening: isObj(raw.opening) && Array.isArray(raw.opening.plots) ? readRun(raw.opening) : null,
+    settings: { ...defaultSettings(), ...st } as Settings, externalClaims: list(raw.externalClaims).filter((x): x is string => typeof x === 'string'), legacy: isObj(raw.legacy) ? raw.legacy as SaveV4['legacy'] : {},
+  }
+}
+const readOrder = (v: unknown): Order | null => {
+  if (!isObj(v)) return null; const o = v as unknown as Order, known = (r: unknown) => recipeIds.has(r as string)
+  if (!people.has(o.customer) || !Number.isFinite(o.uid)) return null
+  const pair = o.got?.length === 2
+  return o.kind === 'mood' ? (typeof o.mood === 'string' ? o : null) : o.kind === 'big' ? (o.items?.length === 2 && pair && o.items.every(known) ? o : null) : o.kind === 'gift' ? (known(o.recipe) && pair ? o : null) : o.kind === 'item' && known(o.recipe) ? o : null
+}
+const readShelf = (v: unknown) => Array.from({ length: BAL.shelfSlots }, (_, i) => { const p = list(v)[i]; return isObj(p) && recipeIds.has(p.recipe as string) ? { recipe: p.recipe as string, tier: p.tier === 2 ? 2 : 1, ...(p.bound ? { bound: true } : {}) } as Product : null })
+/** Fixes every field on its own, so one bad value never costs the rest. */
+function readRun(raw: Raw): RunState {
+  const d = newRun(int(raw.seed, 1)), s = { ...d, ...raw } as RunState, time = num(raw.time, d.time)
+  const st = isObj(raw.stats) ? raw.stats as unknown as DayStats : d.stats, dec = isObj(raw.decor) ? raw.decor as unknown as RunState['decor'] : d.decor, cod = isObj(raw.codex) ? raw.codex as unknown as RunState['codex'] : d.codex
+  return {
+    ...s, seed: num(raw.seed, 1, -Infinity), time, guest: num(raw.guest, 0), day: int(raw.day, 1, 1), phase: ['MORNING', 'SERVICE', 'CLOSING'].includes(raw.phase as string) ? s.phase : 'MORNING',
+    ordersDone: int(raw.ordersDone), ordersSpawned: int(raw.ordersSpawned), coins: int(raw.coins), hearts: int(raw.hearts), dew: int(raw.dew), dewToday: int(raw.dewToday), nextUid: int(raw.nextUid, 1, 1), bound: int(raw.bound), lastIncome: int(raw.lastIncome), tutorial: int(raw.tutorial),
+    plotCount: [6, 8, 9, 10, 12].includes(s.plotCount) ? s.plotCount : BAL.startPlots, shelfOpen: [4, 6, 8].includes(s.shelfOpen) ? s.shelfOpen : BAL.shelfStart, work: Math.min(3, int(raw.work, 1, 1)), streak: int(raw.streak), lastDeliverAt: num(raw.lastDeliverAt, 0),
+    plots: Array.from({ length: 12 }, (_, i) => { const p = list(raw.plots)[i] as RunState['plots'][number] | undefined; return p && (p.crop === null || cropIds.has(p.crop)) ? { crop: p.crop, plantedAt: Math.min(num(p.plantedAt, time, -Infinity), time), growMs: num(p.growMs, 5000, 1), last: p.last && cropIds.has(p.last) ? p.last : null } : { crop: null, plantedAt: 0, growMs: 1, last: null } }),
+    inventory: counts(raw.inventory), shelf: readShelf(raw.shelf),
+    jobs: Object.fromEntries(STATIONS.map((k) => [k, list((raw.jobs as Raw | undefined)?.[k]).filter((j): j is Job => isObj(j) && recipeIds.has(j.recipe as string) && Number.isFinite(j.at) && Number.isFinite(j.ms)).slice(0, 3)])) as Record<StationId, Job[]>,
+    orders: [0, 1, 2].map((i) => readOrder(list(raw.orders)[i])), friendship: counts(raw.friendship),
+    decor: { owned: [...new Set([...d.decor.owned, ...list(dec.owned) as string[]])], equipped: Object.fromEntries(Object.entries(dec.equipped ?? {}).filter(([, id]) => decorIds.has(id as string))) },
+    codex: { crops: list(cod.crops) as string[], products: list(cod.products) as string[], stories: list(cod.stories) as string[], moods: list(cod.moods) as RunState['codex']['moods'] },
+    stickers: counts(raw.stickers), wishDate: String(raw.wishDate ?? ''), sprinkler: !!raw.sprinkler, today: isObj(raw.today) ? raw.today : {}, paid: list(raw.paid).filter((x): x is string => typeof x === 'string'),
+    stats: { ...d.stats, ...st, guests: counts(st.guests), dew: { ...d.stats.dew, ...st.dew } }, town: readTown(raw.town),
+  }
+}
+
+/** Versions 1 to 3 kept everything in one flat object with wall-clock times. Nothing a player owned gets smaller here. */
+function fromOld(raw: Raw, now: number): SaveV4 {
+  const v = raw.version as number, save = newGame(now, mix(int(raw.coins), int(raw.day), int(raw.hearts), 17)), seen = Math.min(num(raw.lastSeenAt, now), now)
+  const st = (isObj(raw.stats) ? raw.stats : {}) as Record<string, any>, day = int(raw.day, 1, 1), phase = raw.phase as string
+  // Version 1 only logged the three regulars. On day one the missing guest is always the hamster.
+  const guests = counts(v < 2 ? st.friends : st.guests)
+  if (v < 2) { const rest = int(st.hearts) - Object.values(guests).reduce((a, b) => a + b, 0); if (rest > 0) guests[day === 1 ? 'hamster' : 'other'] = rest }
+  const dew = int(raw.dew) + (v < 2 && phase === 'CLOSING' ? 3 : 0)
+  const old = (isObj(raw.jobs) ? raw.jobs : {}) as Record<string, ({ recipe: string; startedAt: number } | null)[]>, two = (['bench', 'pot'] as const).filter((k) => (raw.stations as Raw | undefined)?.[k] === 2)
+  const time = 1e9 // play time counts from here; old wall-clock moments become "this long before now"
+  const jobs = Object.fromEntries(STATIONS.map((k) => [k, (old[k] ?? []).filter((j) => j && recipeIds.has(j.recipe)).map((j) => ({ recipe: j!.recipe, ms: recipe(j!.recipe).craftSec * 1000, at: time - Math.max(0, now - num(j!.startedAt, now)) }))]))
+  // Bruno and Hamster moved away; whoever was waiting in their place now is a neighbour. Deluxe orders became gift orders.
+  const orders = list(raw.orders).map((x) => { if (!isObj(x)) return null; const o = { ...x } as Raw & { arrivedAt?: number }; if (o.customer === 'bruno') o.customer = 'fox'; if (o.customer === 'hamster') o.customer = 'duck'; if (o.kind === 'item' && o.tier === 2) { o.kind = 'gift'; o.got = [false, false] } delete o.tier; o.arrivedAt = time - Math.max(0, seen - num(o.arrivedAt, seen)); return o })
+  const seat = new Set<unknown>(); for (const o of orders) if (o) { if (seat.has(o.customer)) o.customer = ['poppy', 'duck', 'fox', 'mochi', 'lamb'].find((c) => !seat.has(c)); seat.add(o.customer) }
+  const t = isObj(raw.town) ? raw.town as Raw & Record<string, any> : null, seasons = t ? int(t.season) : 0
+  const run = readRun({
+    ...raw, seed: save.run.seed, time, guest: time, jobs, orders, dew, bound: 0, paid: [], today: {},
+    plots: list(raw.plots).map((p) => { const q = p as Raw; return { ...q, plantedAt: time - Math.max(0, now - num(q?.plantedAt, now)) } }),
+    shelfOpen: v < 2 || raw.shelfOpen === 8 || list(raw.shelf).slice(4).some(Boolean) ? 8 : 4, work: Math.min(3, 1 + two.length),
+    lastDeliverAt: time - Math.max(0, seen - num(raw.lastDeliverAt, 0)), stats: { ...st, guests, orders: int(raw.lastIncome || st.income), dew: { orders: int(st.dew?.orders), friend: int(st.dew?.friend), swipe: int(st.dew?.swipe) } },
+    tutorial: day > 1 || int(raw.tutorial) >= 6 ? 9 : int(raw.tutorial) >= 4 ? 4 : 0, town: { ...t, daily: null, letters: {}, letterDay: day, points: 0 },
+  })
+  if (day > 1) run.codex.products = [...new Set([...run.codex.products, ...RECIPES.filter((r) => r.season === undefined && OLD_DAYS[r.id] <= day).map((r) => r.id + ':1')])].filter((k) => v > 0)
+  const T = run.town
+  if (t) {
+    const lots = isObj(t.lots) ? t.lots as Record<string, number> : {}, built = Object.values(lots).reduce((a, n) => a + int(n), 0)
+    save.legacy.lots = Object.fromEntries(LOTS.map((l) => [l, int(lots[l])])); save.legacy.seasons = seasons
+    // Repairs last now. Finishing a season used to take the whole street, so those streets come back standing.
+    if (seasons) for (const l of LOTS) T.lots[l] = Math.max(1, T.lots[l])
+    if (T.open || seasons || built) { T.open = true; for (const l of ['kitchen', 'greenhouse'] as LotId[]) T.lots[l] = Math.max(1, T.lots[l]) } // both games were open to everyone
+    if (built && !T.lots.post) T.lots.post = 1
+    // Building progress turns into season progress, and finished requests pay out.
+    T.points = Math.round(Math.min(1, built / 15) * festivalGoal(seasons)); T.total.festivals = seasons
+    if (built === 15 && !T.lots.fountain) T.lots.fountain = 1
+    for (const q of list(t.quests) as { have: number; goal: number; petals: number }[]) if (q && q.have >= q.goal) { T.petals += int(q.petals); T.points += int(q.petals) }
+  } else { // before version 3 nobody counted filled orders, so finished days are added up the way they were played
+    const was = [5, 8, 10, 10, 12, 12, 14, 14, 15, 15]; T.total.delivered = Array.from({ length: day - 1 }, (_, i) => was[Math.min(i, 9)]).reduce((a, n) => a + n, 0) + run.ordersDone; T.open = day > 1 || run.ordersDone >= 3
+  }
+  // Gifts from friends now come at fifteen hearts, and nobody has to earn one twice.
+  for (const c of CUSTOMERS) if (c.gift && (run.friendship[c.id] ?? 0) >= BAL.friendshipSteps[1] && !run.decor.owned.includes(c.gift)) run.decor.owned.push(c.gift)
+  // A day may now need fewer guests than were already served.
+  run.ordersDone = Math.min(run.ordersDone, ordersForDay(day)); run.ordersSpawned = Math.max(run.ordersDone + run.orders.filter(Boolean).length, Math.min(run.ordersSpawned, ordersForDay(day)))
+  if (phase === 'CLOSING') { run.stats.dew.orders = int(st.dew?.close) + int(st.dew?.orders) || (v < 2 ? 3 : 0); run.paid = [`day/${day}/close`] }
+  save.run = run; save.opening = null; save.seenAt = seen; save.savedAt = seen; if (isObj(raw.settings)) save.settings = { ...save.settings, ...raw.settings }
+  save.legacy = { ...save.legacy, from: v, ...(two.length ? { stations: two } : {}) }
+  const lost = { friends: st.friends, stations: raw.stations, quests: t?.quests, questsDone: t?.questsDone }; save.legacy.unknown = JSON.parse(JSON.stringify(lost))
+  return save
+}
+/** Recipes that versions 1 to 3 handed out by this day stay known, even where version 4 teaches them later. */
+const OLD_DAYS: Record<string, number> = { spring_posy: 1, strawberry_jam: 1, peony_berry_tea: 2, sweetheart_bouquet: 4, lavender_goodnight_tea: 6, peony_ceremony_bouquet: 7, blueberry_jam: 8, moonlight_preserve: 9 }

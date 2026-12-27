@@ -1,9 +1,9 @@
 [
-  { "id": "mochi", "regular": true, "moods": ["miss", "calm"], "gift": "ground_catbed" },
-  { "id": "bruno", "regular": true, "moods": ["love", "thanks"], "gift": "sign_honey" },
-  { "id": "poppy", "regular": true, "moods": ["cheer", "blessing"], "gift": "ground_mailbox" },
-  { "id": "fox", "regular": false, "moods": [] },
-  { "id": "hamster", "regular": false, "moods": [] },
-  { "id": "duck", "regular": false, "moods": [] },
-  { "id": "lamb", "regular": false, "moods": [] }
+  { "id": "poppy", "moods": ["cheer", "miss"], "gift": "ground_mailbox", "accept": ["spring_posy", "letter"] },
+  { "id": "duck", "moods": ["cheer"], "gift": "mat_music", "accept": ["spring_posy", "new_day"] },
+  { "id": "fox", "moods": ["blessing", "love"], "gift": "sign_honey", "accept": ["celebrate", "welcome"] },
+  { "id": "mochi", "moods": ["miss", "thanks"], "gift": "ground_catbed", "accept": ["strawberry_jam", "blueberry_jam"] },
+  { "id": "lamb", "moods": ["calm", "thanks"], "gift": "mat_wool", "accept": ["lavender_goodnight_tea", "letter"] },
+  { "id": "bruno", "moods": [], "away": true },
+  { "id": "hamster", "moods": [], "away": true }
 ]

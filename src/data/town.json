@@ -1,23 +1,24 @@
 {
+  "openAfterOrders": 3,
   "lots": [
-    { "id": "bakery", "perk": 0.04 },
-    { "id": "post", "perk": 2 },
-    { "id": "cafe", "perk": 0.12 },
-    { "id": "fountain", "perk": 0.05 },
-    { "id": "mill", "perk": 0.08 }
+    { "id": "post", "coins": 0, "petals": 0, "needs": null, "perks": [0, 1, 2], "old": 2 },
+    { "id": "fountain", "coins": 60, "petals": 6, "needs": "post", "perks": [0, 0.05, 0.1], "old": 0.05 },
+    { "id": "kitchen", "coins": 90, "petals": 8, "needs": "post", "perks": [0, 0.1, 0.15], "old": 0 },
+    { "id": "greenhouse", "coins": 90, "petals": 8, "needs": "post", "perks": [0, 0.2, 0.4], "old": 0 },
+    { "id": "mill", "coins": 150, "petals": 12, "needs": "fountain", "perks": [0.1, 0.14, 0.18], "old": 0.08 },
+    { "id": "bakery", "coins": 200, "petals": 14, "needs": "mill", "perks": [0, 0.04, 0.08], "old": 0.04 },
+    { "id": "cafe", "coins": 250, "petals": 16, "needs": "fountain", "perks": [0.15, 0.22, 0.3], "old": 0.12 }
   ],
-  "levelCoins": [150, 400, 900], "levelPetals": [6, 12, 20],
-  "seasonCoins": 0.7, "seasonPetals": 0.15, "seasonBonus": 0.1,
-  "petalsPerDay": 3, "openAfterOrders": 3,
-  "powerDew": 3, "festivalDew": 5,
-  "dropPetalEvery": 100, "blocksPetalEvery": 120,
-  "quests": [
-    { "kind": "deliver", "base": 6, "grow": 2, "petals": 4 },
-    { "kind": "harvest", "base": 20, "grow": 6, "petals": 4 },
-    { "kind": "dropTier", "base": 6, "grow": 1, "max": 9, "petals": 5 },
-    { "kind": "dropScore", "base": 600, "grow": 200, "petals": 5 },
-    { "kind": "lines", "base": 8, "grow": 3, "petals": 5 },
-    { "kind": "blocksScore", "base": 500, "grow": 200, "petals": 5 },
-    { "kind": "craft", "base": 8, "grow": 2, "petals": 4 }
+  "upgradeCoins": [400, 900], "upgradePetals": [20, 30],
+  "oldSeasonBonus": 0.1,
+  "petalsPerOrder": 1, "petalsPerDay": 3,
+  "festival": [100, 110, 120, 130], "festivalDew": 5,
+  "powerDew": 3, "dropPetalEvery": 250, "blocksPetalEvery": 125, "petalsPerRound": 10,
+  "storyHearts": 8, "letterPetals": 4, "extraBonus": 1.3,
+  "rainSpeed": 0.7, "winterPetals": 2,
+  "daily": [
+    { "kind": "deliver", "goal": 3, "petals": 4 },
+    { "kind": "harvest", "goal": 8, "petals": 4 },
+    { "kind": "craft", "goal": 2, "petals": 4 }
   ]
 }

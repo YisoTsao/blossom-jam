@@ -1,10 +1,11 @@
+import { draw } from './rng'
 /** Flower bed puzzle: fit three pieces at a time, full rows and columns bloom and clear. */
 export const N = 8
 export const COLORS = ['daisy', 'strawberry', 'peony', 'tulip', 'lavender', 'blueberry']
 /** Colour of the tile plus one; 0 is empty soil. Ten or more means the tile carries a star. */
 export type Cell = number
 export interface Piece { cells: [number, number][]; color: number; star: number }
-export interface BlocksRun { grid: Cell[]; hand: (Piece | null)[]; score: number; petals: number; streak: number; lines: number; over: boolean }
+export interface BlocksRun { grid: Cell[]; hand: (Piece | null)[]; score: number; petals: number; streak: number; lines: number; over: boolean; rng: number; stars?: number }
 const SHAPES = ['#', '##', '#/#', '###', '#/#/#', '####', '#/#/#/#', '##/##', '##/##', '###/###', '##/##/##', '###/###/###', '#./##', '.#/##', '##/#.', '##/.#', '#../###', '..#/###', '###/#..', '###/..#', '.#./###', '###/.#.', '##./.##', '.##/##.', '#./#./##', '.#/.#/##', '#../#../###', '..#/..#/###', '#####', '#/#/#/#/#']
 export const shapes = SHAPES.map((s) => s.split('/').flatMap((row, y) => [...row].flatMap((c, x) => (c === '#' ? [[x, y] as [number, number]] : []))))
 export const sizeOf = (p: Piece) => ({ w: Math.max(...p.cells.map((c) => c[0])) + 1, h: Math.max(...p.cells.map((c) => c[1])) + 1 })
@@ -18,7 +19,7 @@ export function deal(g: Cell[], random: () => number): Piece[] {
   if (!hand.some((p) => spots(g, p).length)) { const ok = shapes.filter((c) => spots(g, { cells: c, color: 0, star: -1 }).length); if (ok.length) hand[0] = makePiece(ok[pick(ok.length, random)], random) }
   return hand
 }
-export function newBlocks(random: () => number): BlocksRun { const grid = Array(N * N).fill(0) as Cell[]; return { grid, hand: deal(grid, random), score: 0, petals: 0, streak: 0, lines: 0, over: false } }
+export function newBlocks(seed: number): BlocksRun { const r: BlocksRun = { grid: Array(N * N).fill(0) as Cell[], hand: [], score: 0, petals: 0, streak: 0, lines: 0, over: false, rng: seed, stars: 0 }; r.hand = deal(r.grid, () => draw(r)); return r }
 /** Rows and columns that would be full with this piece in place. */
 export function fullLines(g: Cell[]) {
   const rows: number[] = [], cols: number[] = [], l = [...Array(N).keys()]
@@ -27,7 +28,7 @@ export function fullLines(g: Cell[]) {
 }
 const stuck = (r: BlocksRun) => !r.hand.some((p) => p && spots(r.grid, p).length)
 export interface Placed { cleared: { i: number; cell: Cell }[]; lines: number; points: number; stars: number; streak: number; over: boolean; dealt: boolean; clean: boolean }
-export function place(r: BlocksRun, k: number, x: number, y: number, random: () => number): Placed | null {
+export function place(r: BlocksRun, k: number, x: number, y: number): Placed | null {
   const p = r.hand[k]; if (!p || r.over || !fits(r.grid, p, x, y)) return null
   p.cells.forEach(([a, b], i) => { r.grid[(y + b) * N + x + a] = p.color + 1 + (i === p.star ? 10 : 0) })
   r.hand[k] = null
@@ -37,9 +38,9 @@ export function place(r: BlocksRun, k: number, x: number, y: number, random: () 
   const clean = n > 0 && r.grid.every((c) => !c)
   const points = p.cells.length + (n ? Math.round(10 * ((n * (n + 1)) / 2) * Math.min(3, 1 + 0.25 * (r.streak - 1))) : 0) + (clean ? 100 : 0)
   r.score += points
-  const dealt = r.hand.every((q) => !q); if (dealt) r.hand = deal(r.grid, random)
+  const dealt = r.hand.every((q) => !q); if (dealt) r.hand = deal(r.grid, () => draw(r))
   r.over = stuck(r)
   return { cleared, lines: n, points, stars: cleared.filter((c) => c.cell > 10).length, streak: r.streak, over: r.over, dealt, clean }
 }
 /** Trades the pieces still in hand for three new ones. */
-export function swapHand(r: BlocksRun, random: () => number) { r.hand = deal(r.grid, random); r.over = stuck(r) }
+export function swapHand(r: BlocksRun) { r.hand = deal(r.grid, () => draw(r)); r.over = stuck(r) }

@@ -1,134 +1,216 @@
 import data from '../data/town.json'
 import { newBlocks, place, swapHand, type BlocksRun } from './blocks'
+import { DECOR, FRIENDS, RECIPES, crop, priceOf, recipe } from './data'
 import { dropFruit, newDrop, shakePot, stepDrop, type DropRun } from './drop'
 import type { Game } from './game'
+import { mix, rng } from './rng'
 
-export type LotId = 'bakery' | 'post' | 'cafe' | 'fountain' | 'mill'
-export type QuestKind = 'deliver' | 'harvest' | 'craft' | 'dropTier' | 'dropScore' | 'lines' | 'blocksScore'
-export interface Quest { kind: QuestKind; goal: number; have: number; petals: number }
+export type LotId = 'post' | 'fountain' | 'kitchen' | 'greenhouse' | 'mill' | 'bakery' | 'cafe'
+export type QuestKind = 'deliver' | 'harvest' | 'craft'
+export interface Quest { kind: QuestKind; goal: number; have: number; petals: number; done?: boolean; made?: string[] }
+/** A letter that waits as long as it takes. id is a neighbour, or season/N for the first letter of a new season. */
+export interface Letter { id: string; who: string; accept: string[] }
 export interface TownState {
   open: boolean; visited: boolean
   petals: number
   /** Seasons finished so far. The current one is season % 4, and it never runs out. */
-  season: number; lots: Record<LotId, number>
-  quests: Quest[]; questsDone: number
+  season: number
+  /** Petals earned this season. Spending never lowers it. */
+  points: number
+  lots: Record<LotId, number>
+  daily: Quest | null
+  /** Answered letters: which gift was chosen decides the reply. */
+  letters: Record<string, { gift: string; day: number }>
+  /** No new neighbour letter before this day. */
+  letterDay: number
+  /** One more order from the bakery each day. */
+  extra: { recipe: string; done: boolean } | null
   best: { drop: number; blocks: number }
   runs: { drop: DropRun | null; blocks: BlocksRun | null }
-  total: { delivered: number; drops: number; blocks: number }
+  total: { delivered: number; drops: number; blocks: number; festivals: number }
 }
+export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'letter' | 'event'
 export type TownEvent =
-  | { type: 'petals'; amount: number; from: 'drop' | 'blocks' | 'quest' | 'day' }
-  | { type: 'built'; lot: LotId; level: number } | { type: 'questDone'; kind: QuestKind } | { type: 'season'; season: number }
-  | { type: 'opened' } | { type: 'over'; game: 'drop' | 'blocks'; best: boolean } | { type: 'poor'; what: 'coins' | 'petals' | 'dew' }
-export const TOWN = data as unknown as Omit<typeof data, 'lots'> & { lots: { id: LotId; perk: number }[] }
+  | { type: 'petals'; amount: number; from: PetalSource }
+  | { type: 'built'; lot: LotId; level: number } | { type: 'questDone'; kind: QuestKind } | { type: 'season'; season: number; decor: string | null }
+  | { type: 'answered'; letter: Letter; gift: string; coins: number } | { type: 'extra'; recipe: string; coins: number }
+  | { type: 'opened' } | { type: 'over'; game: 'drop' | 'blocks'; best: boolean } | { type: 'poor'; what: 'coins' | 'petals' | 'dew' | 'gift' }
+interface LotData { id: LotId; coins: number; petals: number; needs: LotId | null; perks: number[]; old: number }
+export const TOWN = data as unknown as Omit<typeof data, 'lots'> & { lots: LotData[] }
 export const LOTS = TOWN.lots.map((l) => l.id)
+export const lotData = (l: LotId) => TOWN.lots.find((x) => x.id === l)!
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const
-export const newTown = (): TownState => ({ open: false, visited: false, petals: 0, season: 0, lots: { bakery: 0, post: 0, cafe: 0, fountain: 0, mill: 0 }, quests: [], questsDone: 0, best: { drop: 0, blocks: 0 }, runs: { drop: null, blocks: null }, total: { delivered: 0, drops: 0, blocks: 0 } })
+export const newTown = (): TownState => ({ open: false, visited: false, petals: 0, season: 0, points: 0, lots: { post: 0, fountain: 0, kitchen: 0, greenhouse: 0, mill: 0, bakery: 0, cafe: 0 }, daily: null, letters: {}, letterDay: 1, extra: null, best: { drop: 0, blocks: 0 }, runs: { drop: null, blocks: null }, total: { delivered: 0, drops: 0, blocks: 0, festivals: 0 } })
+export const festivalGoal = (season: number) => TOWN.festival[Math.min(season, TOWN.festival.length - 1)]
 
-/** Everything outside the shop: rebuilding the town, the notice board, and the two endless games. */
+/** Everything outside the shop: repairs that last, letters, the seasons, and the two endless games. */
 export class Town {
   private listeners: ((e: TownEvent) => void)[] = []
-  constructor(private g: Game, private random: () => number) {
+  readonly data = TOWN
+  constructor(private g: Game) {
     g.on((e) => {
-      if (e.type === 'delivered') { this.t.total.delivered++; this.count('deliver', 1); this.unlock() }
-      if (e.type === 'harvested') this.count('harvest', 1)
-      if (e.type === 'craftStarted') this.count('craft', 1)
-      if (e.type === 'phase' && e.phase === 'CLOSING') { this.unlock(); this.gain(this.dayPetals, 'day') }
+      if (e.type === 'delivered') { this.t.total.delivered++; this.gain(TOWN.petalsPerOrder, 'order'); this.count('deliver'); this.unlock() }
+      if (e.type === 'harvested') this.count('harvest')
+      if (e.type === 'craftStarted') this.count('craft', e.recipe)
+      if (e.type === 'phase' && e.phase === 'MORNING') this.unlock()
     })
-    this.unlock(); this.fillQuests()
+    this.unlock(); if (!this.t.daily) this.newDay()
   }
   on(f: (e: TownEvent) => void) { this.listeners.push(f) }
   private emit(e: TownEvent) { for (const f of this.listeners) f(e) }
   get t() { return this.g.s.town }
   private unlock() { if (!this.t.open && (this.g.s.day > 1 || this.g.s.ordersDone >= TOWN.openAfterOrders)) { this.t.open = true; this.emit({ type: 'opened' }) } }
-  private gain(n: number, from: 'drop' | 'blocks' | 'quest' | 'day') { if (n > 0) { this.t.petals += n; this.emit({ type: 'petals', amount: n, from }) } }
+  /** One gift of petals fills the purse and the season at the same time. */
+  gain(n: number, from: PetalSource) { if (n > 0) { this.t.petals += n; this.t.points += n; this.g.s.stats.petals += n; this.emit({ type: 'petals', amount: n, from }) } }
 
-  // ---- rebuilding ----
+  // ---- seasons ----
   get seasonIndex() { return this.t.season % 4 }
   get year() { return Math.floor(this.t.season / 4) + 1 }
-  get built() { return LOTS.reduce((n, l) => n + this.t.lots[l], 0) }
-  get finished() { return this.built === LOTS.length * 3 }
-  perk(l: LotId) { return this.t.lots[l] * TOWN.lots.find((x) => x.id === l)!.perk }
-  get dayPetals() { return TOWN.petalsPerDay + this.perk('post') }
-  cost(l: LotId) {
-    const k = this.t.lots[l]; if (k >= 3) return null
-    return { coins: Math.round((TOWN.levelCoins[k] * (1 + TOWN.seasonCoins * this.t.season)) / 10) * 10, petals: Math.round(TOWN.levelPetals[k] * (1 + TOWN.seasonPetals * this.t.season)) }
+  get goal() { return festivalGoal(this.t.season) }
+  get festivalReady() { return this.t.lots.fountain > 0 && this.t.points >= this.goal }
+  /** The feast is an evening event: the stall has to be closed first. */
+  get canCelebrate() { return this.festivalReady && this.g.s.phase === 'CLOSING' }
+  get specials() { return RECIPES.filter((r) => r.season === this.seasonIndex).map((r) => r.id) }
+  /** What the player could bring: this season's special, or two daisy posies. Goods first, then ingredients. */
+  offers(): { recipe: string; count: number; ready: boolean }[] {
+    return [...this.specials.map((r) => ({ recipe: r, count: 1 })), { recipe: 'spring_posy', count: 2 }].map((o) => ({ ...o, ready: this.stock(o.recipe) >= o.count }))
   }
-  canBuild(l: LotId) { const c = this.cost(l); return !!c && this.g.s.coins >= c.coins && this.t.petals >= c.petals }
+  private stock(id: string) { const s = this.g.s; return s.shelf.reduce((n, p) => n + (p?.recipe === id ? p.tier : 0), 0) + Math.min(...Object.entries(recipe(id).inputs).map(([k, n]) => Math.floor(this.g.have(k) / n))) }
+  /** Takes finished gifts first, then makes the rest from ingredients. Only call after stock() said there is enough. */
+  private use(id: string, count: number) {
+    const s = this.g.s; let left = count
+    for (let i = 0; i < s.shelf.length && left > 0; i++) if (s.shelf[i]?.recipe === id && s.shelf[i]!.tier === 1) { s.shelf[i] = null; left-- }
+    for (; left > 0 && this.g.canCraft(recipe(id)); left--) { for (const [k, n] of Object.entries(recipe(id).inputs)) s.inventory[k] -= n; this.g.know(id, 1) }
+    for (let i = 0; i < s.shelf.length && left > 0; i++) if (s.shelf[i]?.recipe === id) { const p = s.shelf[i]!; if (left >= 2) { s.shelf[i] = null; left -= 2 } else { s.shelf[i] = { ...p, tier: 1 }; left-- } }
+    s.bound = Math.min(s.bound, this.g.have('daisy'))
+  }
+  /** Repairs, coins and spare petals stay. Only the season and its progress move on. */
+  celebrate(offer: string) {
+    const o = this.offers().find((x) => x.recipe === offer), g = this.g
+    if (!this.canCelebrate) return false
+    if (!o?.ready) { this.emit({ type: 'poor', what: 'gift' }); return false }
+    if (!g.once(`year/${this.year}/${SEASONS[this.seasonIndex]}/festival`)) return false
+    this.use(o.recipe, o.count)
+    const prize = DECOR.find((d) => d.season === this.seasonIndex && !g.s.decor.owned.includes(d.id))?.id ?? null
+    if (prize) g.s.decor.owned.push(prize); else g.s.dew += TOWN.festivalDew
+    g.s.dew += TOWN.festivalDew; this.t.season++; this.t.points = 0; this.t.total.festivals++
+    g.s.paid = g.s.paid.filter((k) => !k.startsWith('year/') || k.startsWith(`year/${this.year}/`))
+    this.emit({ type: 'season', season: this.t.season, decor: prize }); return true
+  }
+
+  // ---- repairs ----
+  get repaired() { return LOTS.filter((l) => this.t.lots[l] > 0).length }
+  /** 1 overgrown, 2 sprouting, 3 fragrant, 4 thriving. */
+  get stage() { return this.repaired >= 7 ? 4 : this.repaired >= 3 ? 3 : this.t.lots.post ? 2 : 1 }
+  /** Levels bought before version 4 keep the strength they had when that was more. */
+  perk(l: LotId) { const d = lotData(l), n = this.t.lots[l]; return n ? Math.max(d.perks[Math.min(n, 3) - 1], (this.g.save.legacy.lots?.[l] ?? 0) * d.old) : 0 }
+  /** Stamps from seasons finished before version 4, plus the bakery's better windows. */
+  get bonus() { return 1 + this.perk('bakery') + TOWN.oldSeasonBonus * (this.g.save.legacy.seasons ?? 0) }
+  get dayPetals() { return TOWN.petalsPerDay + this.perk('post') }
+  cost(l: LotId) { const k = this.t.lots[l], d = lotData(l); return k >= 3 ? null : k ? { coins: TOWN.upgradeCoins[k - 1], petals: TOWN.upgradePetals[k - 1] } : { coins: d.coins, petals: d.petals } }
+  lockedBy(l: LotId) { const n = lotData(l).needs; return n && !this.t.lots[n] ? n : null }
+  canBuild(l: LotId) { const c = this.cost(l); return !!c && this.t.open && !this.lockedBy(l) && this.g.s.coins >= c.coins && this.t.petals >= c.petals }
   build(l: LotId) {
-    const c = this.cost(l); if (!c) return false
+    const c = this.cost(l); if (!c || !this.t.open || this.lockedBy(l)) return false
     if (this.t.petals < c.petals) { this.emit({ type: 'poor', what: 'petals' }); return false }
     if (this.g.s.coins < c.coins) { this.emit({ type: 'poor', what: 'coins' }); return false }
     this.g.s.coins -= c.coins; this.t.petals -= c.petals; this.t.lots[l]++
+    if (l === 'bakery' && !this.t.extra) this.newExtra()
     this.emit({ type: 'built', lot: l, level: this.t.lots[l] }); return true
   }
-  /** Ends a finished season. Coins, petals, shop, decorations and records stay; the next town quarter starts empty. */
-  nextSeason() {
-    if (!this.finished) return false
-    this.t.season++; for (const l of LOTS) this.t.lots[l] = 0
-    this.g.s.dew += TOWN.festivalDew
-    this.emit({ type: 'season', season: this.t.season }); return true
+  /** The one place the map points at. */
+  get next(): LotId | null { return LOTS.find((l) => !this.t.lots[l] && !this.lockedBy(l)) ?? null }
+
+  // ---- letters ----
+  /** At most one letter is open. Neighbours write one per day; each new season starts with a letter too. */
+  get letter(): Letter | null {
+    const t = this.t, day = this.g.s.day; if (!t.lots.post) return null
+    const s = `season/${t.season}`
+    if (t.season > 0 && !t.letters[s] && this.specials.length) return { id: s, who: FRIENDS[t.season % FRIENDS.length].id, accept: [...this.specials, 'spring_posy'] }
+    if (day < t.letterDay) return null
+    const c = FRIENDS.find((x) => !t.letters[x.id]); if (!c || !c.accept!.some((r) => recipe(r).unlockDay <= day)) return null
+    return { id: c.id, who: c.id, accept: c.accept! }
+  }
+  canMakeNow(id: string) { return this.stock(id) > 0 }
+  /** Everything a letter's gift still needs, for the desk. */
+  shortFor(id: string) { return Object.entries(recipe(id).inputs).map(([k, n]) => ({ crop: k, need: n, have: this.g.have(k), day: crop(k).unlockDay })) }
+  answer(gift: string) {
+    const l = this.letter, g = this.g; if (!l || !l.accept.includes(gift)) return false
+    if (!this.canMakeNow(gift)) { this.emit({ type: 'poor', what: 'gift' }); return false }
+    if (!g.once('letter/' + l.id)) return false
+    this.use(gift, 1); this.t.letters[l.id] = { gift, day: g.s.day }; if (l.id === l.who) this.t.letterDay = g.s.day + 1
+    const coins = priceOf(gift, 1); g.earn(coins)
+    this.emit({ type: 'answered', letter: l, gift, coins }); g.love(l.who, TOWN.storyHearts); this.gain(TOWN.letterPetals, 'letter'); return true
+  }
+  private newExtra() { const g = this.g, open = RECIPES.filter((r) => r.season === undefined && r.unlockDay <= g.s.day), r = rng(mix(g.s.seed, g.s.day, 77)); this.t.extra = { recipe: open[Math.floor(r() * open.length)].id, done: false } }
+  /** The bakery's own order: no clock, no queue, a third more coins. */
+  fillExtra() {
+    const x = this.t.extra; if (!x || x.done || !this.t.lots.bakery) return false
+    if (!this.canMakeNow(x.recipe)) { this.emit({ type: 'poor', what: 'gift' }); return false }
+    this.use(x.recipe, 1); x.done = true; const coins = Math.round(priceOf(x.recipe, 1) * TOWN.extraBonus); this.g.earn(coins); this.emit({ type: 'extra', recipe: x.recipe, coins }); this.gain(TOWN.petalsPerOrder, 'order'); return true
   }
 
-  // ---- notice board: three requests, and a new one the moment one is handed in ----
-  private fillQuests() {
-    const q = this.t.quests
-    while (q.length < 3) {
-      const free = TOWN.quests.filter((d) => !q.some((x) => x.kind === d.kind)), d = free[Math.min(free.length - 1, Math.floor(this.random() * free.length))], step = Math.min(12, Math.floor(this.t.questsDone / 4))
-      q.push({ kind: d.kind as QuestKind, goal: Math.min(d.max ?? Infinity, d.base + d.grow * step), have: 0, petals: d.petals + Math.floor(step / 2) })
-    }
+  // ---- the day's small task. It pays by itself at closing time, so the board is never a chore ----
+  newDay() {
+    const g = this.g, r = rng(mix(g.s.seed, g.s.day, 55)), d = TOWN.daily[Math.floor(r() * TOWN.daily.length)]
+    this.t.daily = { kind: d.kind as QuestKind, goal: d.goal, have: 0, petals: d.petals, made: [] }
+    this.t.extra = null; if (this.t.lots.bakery) this.newExtra()
   }
-  private count(kind: QuestKind, n: number, best = false) {
-    const q = this.t.quests.find((x) => x.kind === kind); if (!q || q.have >= q.goal) return
-    q.have = Math.min(q.goal, best ? Math.max(q.have, n) : q.have + n)
-    if (q.have >= q.goal) this.emit({ type: 'questDone', kind })
+  private count(kind: QuestKind, what?: string) {
+    const q = this.t.daily; if (!q || q.done || q.kind !== kind || q.have >= q.goal) return
+    if (what) { if (q.made!.includes(what)) return; q.made!.push(what) }
+    if (++q.have >= q.goal) this.emit({ type: 'questDone', kind })
   }
-  get claimable() { return this.t.quests.some((q) => q.have >= q.goal) }
-  claim(i: number) { const q = this.t.quests[i]; if (!q || q.have < q.goal) return false; this.t.quests.splice(i, 1); this.t.questsDone++; this.fillQuests(); this.gain(q.petals, 'quest'); return true }
-  get waiting() { return this.t.open && (!this.t.visited || this.claimable || this.finished || LOTS.some((l) => this.canBuild(l))) }
+  get claimable() { const q = this.t.daily; return !!q && !q.done && q.have >= q.goal }
+  claim() { if (!this.claimable || !this.g.once(`day/${this.g.s.day}/quest`)) return false; this.t.daily!.done = true; this.gain(this.t.daily!.petals, 'quest'); return true }
+  /** Called once by closeShop. */
+  closeDay() { this.unlock(); this.claim(); this.gain(this.dayPetals, 'day') }
+  get waiting() { return this.t.open && (!this.t.visited || this.claimable || this.canCelebrate || !!this.letter || LOTS.some((l) => !this.t.lots[l] && this.canBuild(l))) }
 
   // ---- the two games. Petals arrive while playing, so stopping early never costs anything ----
-  private pay(r: { score: number; petals: number }, every: number, from: 'drop' | 'blocks') { const due = Math.floor(r.score / every) - r.petals; if (due > 0) { r.petals += due; this.gain(due, from) } }
+  private pay(r: { score: number; petals: number; stars?: number }, every: number, from: 'drop' | 'blocks') { const n = Math.min(TOWN.petalsPerRound, Math.floor(r.score / every) + (r.stars ?? 0)) - r.petals; if (n > 0) { r.petals += n; this.gain(n, from) } }
   private ended(game: 'drop' | 'blocks', score: number) { const best = score > this.t.best[game]; if (best) this.t.best[game] = score; this.t.total[game === 'drop' ? 'drops' : 'blocks']++; this.emit({ type: 'over', game, best }) }
   private keepBest() { for (const k of ['drop', 'blocks'] as const) this.t.best[k] = Math.max(this.t.best[k], this.t.runs[k]?.score ?? 0) }
-  startDrop() { this.keepBest(); return (this.t.runs.drop = newDrop(this.random)) }
-  startBlocks() { this.keepBest(); return (this.t.runs.blocks = newBlocks(this.random)) }
-  dropAt(x: number) { const r = this.t.runs.drop; return r && dropFruit(r, x, this.random) }
+  private seed(k: number) { const s = this.g.s; return mix(s.seed, s.day, s.time, this.t.total.drops, this.t.total.blocks, k) }
+  startDrop() { this.keepBest(); return (this.t.runs.drop = newDrop(this.seed(1))) }
+  startBlocks() { this.keepBest(); return (this.t.runs.blocks = newBlocks(this.seed(2))) }
+  dropAt(x: number) { const r = this.t.runs.drop; return r && dropFruit(r, x) }
   stepDrop(dt: number) {
     const r = this.t.runs.drop; if (!r || r.over) return []
     const ev = stepDrop(r, dt); if (!ev.length) return ev
-    this.pay(r, TOWN.dropPetalEvery, 'drop'); this.count('dropTier', r.bestTier + 1, true); this.count('dropScore', r.score, true)
-    if (r.over) this.ended('drop', r.score)
+    this.pay(r, TOWN.dropPetalEvery, 'drop'); if (r.over) this.ended('drop', r.score)
     return ev
   }
   place(k: number, x: number, y: number) {
-    const r = this.t.runs.blocks, p = r && place(r, k, x, y, this.random); if (!r || !p) return null
-    this.pay(r, TOWN.blocksPetalEvery, 'blocks'); this.gain(p.stars, 'blocks'); this.count('lines', p.lines); this.count('blocksScore', r.score, true)
+    const r = this.t.runs.blocks, p = r && place(r, k, x, y); if (!r || !p) return null
+    r.stars = (r.stars ?? 0) + p.stars; this.pay(r, TOWN.blocksPetalEvery, 'blocks')
     if (r.over) this.ended('blocks', r.score)
     return p
   }
-  /** Dewdrop help: shake the pot, or trade the pieces in hand. */
+  /** Dewdrop help: shake the pot once per round, or trade the pieces in hand. */
   power(game: 'drop' | 'blocks') {
-    const r = this.t.runs[game]; if (!r || r.over) return false
+    const r = this.t.runs[game]; if (!r || r.over || (game === 'drop' && ((r as DropRun).shaken || !(r as DropRun).fruits.length))) return false
     if (this.g.s.dew < TOWN.powerDew) { this.emit({ type: 'poor', what: 'dew' }); return false }
     this.g.s.dew -= TOWN.powerDew
-    if (game === 'drop') shakePot(this.t.runs.drop!, this.random)
-    else { swapHand(this.t.runs.blocks!, this.random); if (r.over) this.ended('blocks', r.score) }
+    if (game === 'drop') { shakePot(this.t.runs.drop!); this.t.runs.drop!.shaken = true }
+    else { swapHand(this.t.runs.blocks!); if (r.over) this.ended('blocks', r.score) }
     return true
   }
 }
 /** Keeps only what can be trusted from a stored town. A damaged run is dropped; everything earned stays. */
 export function readTown(raw: unknown): TownState {
   const d = newTown(); if (!raw || typeof raw !== 'object') return d
-  const r = raw as Partial<TownState>, n = (v: unknown, min = 0, max = Infinity) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : min)
-  const kinds = TOWN.quests.map((q) => q.kind as string), drop = r.runs?.drop, blocks = r.runs?.blocks, num = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+  const r = raw as Partial<TownState>, num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), n = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER) => (num(v) ? Math.min(max, Math.max(min, Math.floor(v))) : min)
+  const drop = r.runs?.drop, blocks = r.runs?.blocks, known = (id: unknown) => RECIPES.some((x) => x.id === id), q = r.daily
+  const seeded = <T extends { rng?: number }>(o: T, k: number) => ({ ...o, rng: num(o.rng) ? o.rng : mix(k, n(r.petals), n(r.season)) })
   return {
-    open: !!r.open, visited: !!r.visited, petals: n(r.petals), season: n(r.season), lots: Object.fromEntries(LOTS.map((l) => [l, n(r.lots?.[l], 0, 3)])) as Record<LotId, number>,
-    quests: Array.isArray(r.quests) ? r.quests.filter((q) => q && kinds.includes(q.kind) && num(q.goal) && num(q.have) && num(q.petals)).slice(0, 3) : [], questsDone: n(r.questsDone),
-    best: { drop: n(r.best?.drop), blocks: n(r.best?.blocks) }, total: { delivered: n(r.total?.delivered), drops: n(r.total?.drops), blocks: n(r.total?.blocks) },
+    open: !!r.open, visited: !!r.visited, petals: n(r.petals), season: n(r.season), points: n(r.points), lots: Object.fromEntries(LOTS.map((l) => [l, n(r.lots?.[l], 0, 3)])) as Record<LotId, number>,
+    daily: q && TOWN.daily.some((x) => x.kind === q.kind) && num(q.goal) && num(q.have) && num(q.petals) ? { kind: q.kind, goal: n(q.goal, 1), have: n(q.have), petals: n(q.petals), made: Array.isArray(q.made) ? q.made.filter(known) : [], ...(q.done ? { done: true } : {}) } : null,
+    letters: Object.fromEntries(Object.entries(r.letters ?? {}).filter(([, v]) => v && known(v.gift))), letterDay: n(r.letterDay, 1), extra: r.extra && known(r.extra.recipe) ? { recipe: r.extra.recipe, done: !!r.extra.done } : null,
+    best: { drop: n(r.best?.drop), blocks: n(r.best?.blocks) }, total: { delivered: n(r.total?.delivered), drops: n(r.total?.drops), blocks: n(r.total?.blocks), festivals: n(r.total?.festivals) },
     runs: {
-      drop: drop && Array.isArray(drop.fruits) && num(drop.score) && drop.next in [0, 1, 2, 3] && drop.after in [0, 1, 2, 3] && drop.fruits.every((f) => f && num(f.x) && num(f.y) && num(f.vx) && num(f.vy) && f.tier in Array(10).fill(0)) ? drop : null,
-      blocks: blocks && Array.isArray(blocks.grid) && blocks.grid.length === 64 && Array.isArray(blocks.hand) && blocks.hand.length === 3 && num(blocks.score) ? blocks : null,
+      drop: drop && Array.isArray(drop.fruits) && num(drop.score) && drop.next in [0, 1, 2, 3] && drop.after in [0, 1, 2, 3] && drop.fruits.every((f) => f && num(f.x) && num(f.y) && num(f.vx) && num(f.vy) && f.tier in Array(10).fill(0)) ? seeded(drop, 11) as DropRun : null,
+      blocks: blocks && Array.isArray(blocks.grid) && blocks.grid.length === 64 && Array.isArray(blocks.hand) && blocks.hand.length === 3 && num(blocks.score) ? seeded(blocks, 12) as BlocksRun : null,
     },
   }
 }

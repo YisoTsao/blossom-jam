@@ -1,19 +1,20 @@
 {
   "name": "blossom-and-jam",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "art": "node tools/build-art.mjs",
+    "art": "bun tools/build-art.mjs",
     "fonts": "python3 tools/build-fonts.py",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc --noEmit && vite build",
-    "build:single": "tsc --noEmit && vite build --mode single",
-    "acceptance": "node tests/acceptance.mjs",
-    "e2e": "node tests/e2e.mjs",
-    "e2e:town": "node tests/town.mjs"
+    "build": "bun run typecheck && vite build",
+    "build:single": "bun run typecheck && vite build --mode single",
+    "acceptance": "bun tests/acceptance.mjs",
+    "e2e": "bun tests/e2e.mjs",
+    "e2e:town": "bun tests/town.mjs"
   },
   "dependencies": {
     "phaser": "4.3.0"

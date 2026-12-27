@@ -1,32 +1,56 @@
 import type { Game } from '../src/core/game'
-import { recipe } from '../src/core/data'
+import { DECOR, STATIONS, recipe } from '../src/core/data'
+import { LOTS } from '../src/core/town'
+import { playBlocks, playDrop } from './townbot'
 export const rand = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
-/** A simple steady player: harvest, replant what open orders need, craft, deliver. */
-export function playDay(g: Game, c: { t: number }, step = 1500, spare = true) {
+/** A simple steady player: deliver, craft, harvest, plant what open orders need. One action every `step` ms. */
+export function playDay(g: Game, step = 1500, spare = true) {
   let ticks = 0
+  if (g.s.phase === 'MORNING') g.openShop()
   while (!g.dayFinished) {
-    if (++ticks > 4000) throw new Error('stuck on day ' + g.s.day + JSON.stringify(g.s.orders) + JSON.stringify(g.s.shelf))
-    c.t += step; g.spawnOrder()
-    const orders = g.s.orders.map((o, i) => ({ o, i })).filter((x) => x.o)
-    const want = orders.flatMap(({ o }) => (o!.kind === 'mood' ? [{ r: g.recipes.find((r) => r.moods.includes(o!.mood!))!.id, tier: o!.tier }] : g.wants(o!).map((w) => ({ r: w.recipe, tier: w.tier }))))
-    let did = false
-    for (const { o, i } of orders) { const k = g.s.shelf.findIndex((p) => p && (o!.kind !== 'mood' ? g.wants(o!).some((w) => w.recipe === p.recipe && w.tier === p.tier) : recipe(p.recipe).moods.includes(o!.mood!))); if (k >= 0) { did = g.deliver(i, k); break } }
-    if (did) continue
-    for (const w of want) if (w.tier === 2) { const a = g.s.shelf.findIndex((p) => p?.recipe === w.r && p.tier === 1), b = g.s.shelf.findIndex((p, i) => i > a && p?.recipe === w.r && p.tier === 1); if (a >= 0 && b >= 0) { did = g.merge(a, b); break } }
-    if (did) continue
-    for (const st of ['bench', 'pot'] as const) for (const k of [0, 1]) if (!did && g.jobProgress(st, k) >= 1) did = g.collect(st, k)
-    if (did) continue
-    const queue = want.flatMap((w) => Array(w.tier === 2 ? 2 : 1).fill(w.r) as string[])
-    for (const p of [...g.s.shelf, ...g.s.jobs.bench, ...g.s.jobs.pot]) if (p) { const k = queue.indexOf(p.recipe); if (k >= 0) queue.splice(k, 1) }
-    for (const q of queue) if (g.canCraft(recipe(q)) && g.craft(q)) { did = true; break }
-    if (did) continue
-    const ripe = g.s.plots.map((_, i) => i).filter((i) => g.stage(i) === 'ripe')
-    if (ripe.length) { ripe.forEach((i, k) => g.harvest(i, k + 1)); continue }
-    const need: Record<string, number> = {}
-    for (const q of queue) for (const [k, n] of Object.entries(recipe(q).inputs)) need[k] = (need[k] ?? 0) + n
-    for (const [k, n] of Object.entries(g.s.inventory)) if (need[k]) need[k] -= n
-    for (const p of g.s.plots) if (p.crop && need[p.crop]) need[p.crop]--
-    for (let i = 0; i < g.s.plotCount; i++) if (!g.s.plots[i].crop) { const k = Object.keys(need).find((x) => need[x] > 0) ?? (spare ? g.crops[(i + ticks) % g.crops.length].id : null); if (!k) continue; if (need[k]) need[k]--; g.plant(i, k) }
+    if (++ticks > 4000) throw new Error('stuck on day ' + g.s.day + JSON.stringify([g.s.orders, g.s.shelf, g.s.jobs, g.s.inventory, g.s.coins]))
+    g.tick(step); g.spawnOrder(); act(g, ticks, spare)
+    for (const [k, n] of Object.entries(g.s.inventory)) if (n < 0) throw new Error('negative ' + k)
+    if (g.s.coins < 0) throw new Error('negative coins')
   }
   return ticks * step / 1000
+}
+function act(g: Game, ticks: number, spare: boolean) {
+  const s = g.s
+  for (let i = 0; i < 3; i++) { const m = s.orders[i] ? g.matches(i) : []; if (m.length && g.deliver(i, m[0])) return }
+  for (let i = 0; i < 3; i++) if (g.canSwap(i) && !s.orders.some((o) => o && g.reachable(o))) { g.swapOrder(i); return }
+  const queue: string[] = []
+  for (const o of s.orders) if (o) queue.push(...(o.kind === 'mood' ? [g.recipes.filter((r) => r.moods.includes(o.mood!)).sort((a, b) => a.price - b.price)[0].id] : o.kind === 'gift' ? o.got!.filter((x) => !x).map(() => o.recipe!) : g.wants(o).map((w) => w.recipe)))
+  for (const r of [...s.shelf.flatMap((p) => (p ? Array(p.tier).fill(p.recipe) as string[] : [])), ...STATIONS.flatMap((st) => s.jobs[st].map((j) => j.recipe))]) { const k = queue.indexOf(r); if (k >= 0) queue.splice(k, 1) }
+  if (g.freeSlot < 0 && queue.length) { g.sellShelf(s.shelf.findIndex(Boolean)); return }
+  for (const q of queue) if (g.canCraft(recipe(q)) && s.jobs[recipe(q).station].length < s.work && g.craft(q)) return
+  if (g.harvestAll()) return
+  const need: Record<string, number> = {}
+  for (const q of queue) for (const [k, n] of Object.entries(recipe(q).inputs)) need[k] = (need[k] ?? 0) + n
+  for (const k in need) need[k] -= g.have(k) + s.plots.filter((p) => p.crop === k).length
+  for (let i = 0; i < s.plotCount; i++) if (!s.plots[i].crop) {
+    const k = Object.keys(need).find((x) => need[x] > 0 && g.seedOpen(x)); if (k) { if (g.plant(i, k)) need[k]--; continue }
+    const open = g.crops.filter((c) => g.seedOpen(c.id)); if (spare && s.coins > 60) g.plant(i, open[(i + ticks) % open.length].id)
+  }
+}
+export type Plan = 'shop' | 'decor' | 'games'
+export interface Report { days: number; firstRepair: number; firstFestival: number; springNet: number; income: number; seeds: number; petals: Record<string, number>; coins: number; seconds: number }
+/** Plays until a festival (or a number of days), spending the way one kind of player would. */
+export function playSeason(g: Game, plan: Plan, seasons = 1, max = 60, daily = true): Report {
+  const r: Report = { days: 0, firstRepair: 0, firstFestival: 0, springNet: 0, income: 0, seeds: 0, petals: {}, coins: 0, seconds: 0 }, from = g.s.town.season
+  g.town.on((e) => { if (e.type === 'petals') r.petals[e.from] = (r.petals[e.from] ?? 0) + e.amount; if (e.type === 'built' && e.lot !== 'post' && !r.firstRepair) r.firstRepair = g.s.day; if (e.type === 'season' && !r.firstFestival) r.firstFestival = g.s.day })
+  const start = g.s.coins
+  while (g.s.town.season < from + seasons && r.days < max) {
+    r.seconds += playDay(g); r.days++
+    if (!daily && g.s.town.daily) g.s.town.daily.have = 0
+    g.closeShop(); r.income += g.s.stats.income; r.seeds += g.s.stats.seeds; g.takeTip()
+    const town = () => { for (const l of LOTS) if (!g.s.town.lots[l]) g.town.build(l) }
+    if (plan === 'decor') { if (!g.s.town.lots.post) g.town.build('post'); if (!g.s.town.lots.fountain) g.town.build('fountain'); { const d = DECOR.find((x) => x.price > 0 && !g.s.decor.owned.includes(x.id) && x.price <= g.s.coins); if (d) g.chooseDecor(d.id) } } else town()
+    if (plan === 'games') { if (g.s.town.lots.kitchen) playDrop(g, rand(g.s.day), 80); if (g.s.town.lots.greenhouse) playBlocks(g, 80) }
+    if (plan === 'shop') { g.buy('plots'); g.buy('work'); g.buy('shelf') }
+    const l = g.town.letter; if (l) { const k = l.accept.find((a) => g.town.canMakeNow(a)); if (k) g.town.answer(k) }
+    if (g.town.canCelebrate) { let o = g.town.offers().find((x) => x.ready); if (!o) { g.s.inventory.daisy = Math.max(4, g.have('daisy')); o = g.town.offers().find((x) => x.ready) } if (o) g.town.celebrate(o.recipe) }
+    g.nextDay()
+  }
+  r.springNet = g.s.coins - start; r.coins = g.s.coins; return r
 }

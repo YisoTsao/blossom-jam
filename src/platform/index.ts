@@ -1,8 +1,14 @@
 /** Everything the game needs from its host. The local version runs offline; the CrazyGames version wraps SDK v3. */
 export type AdKind = 'rewarded' | 'midgame'
 export type AdResult = 'finished' | 'adsDisabled' | 'unfilled' | 'adblock' | 'adCooldown' | 'other'
-export interface Platform {
+/** ok: false means the storage itself failed. That is not the same as "nothing saved yet". */
+export type Read = { ok: true; value: string | null } | { ok: false }
+export interface Storage { read(key: string): Read; write(key: string, value: string): boolean }
+export interface Platform extends Storage {
   name: string
+  /** Why progress can not be stored here, if it can not. */
+  problem: 'sdk' | null
+  device: 'desktop' | 'tablet' | 'mobile' | null
   adsAvailable: boolean
   adblock: boolean
   muted: boolean
@@ -12,21 +18,22 @@ export interface Platform {
   gameplayStart(): void
   gameplayStop(): void
   happytime(): void
-  load(key: string): string | null
-  save(key: string, value: string): boolean
   /** onStart fires only when the video really begins: mute and pause there, not before. */
   requestAd(kind: AdKind, onStart: () => void): Promise<AdResult>
   onMuteChange(f: (muted: boolean) => void): void
+  /** Signing in or out swaps the player's data, so the game has to stop writing and start again. */
+  onAccountChange(f: () => void): void
 }
 /** Turn on for Full Launch. Basic Launch must not show ad buttons. */
 export const ADS_ENABLED = false
 
 class LocalPlatform implements Platform {
-  name = 'local'; adsAvailable = false; adblock = false; muted = false; locale = navigator.language
-  private memory: Record<string, string> = {}
-  loadingStart() {} loadingStop() {} gameplayStart() {} gameplayStop() {} happytime() {} onMuteChange() {}
-  load(k: string) { try { return localStorage.getItem(k) } catch { return this.memory[k] ?? null } }
-  save(k: string, v: string) { this.memory[k] = v; try { localStorage.setItem(k, v); return true } catch { return false } }
+  name = 'local'; adsAvailable = false; adblock = false; muted = false; locale = navigator.language; device = null
+  constructor(readonly problem: Platform['problem'] = null) {}
+  loadingStart() {} loadingStop() {} gameplayStart() {} gameplayStop() {} happytime() {} onMuteChange() {} onAccountChange() {}
+  // With a problem set, this device's own storage may hold older progress than the account: touch nothing.
+  read(k: string): Read { if (this.problem) return { ok: false }; try { return { ok: true, value: localStorage.getItem(k) } } catch { return { ok: false } } }
+  write(k: string, v: string) { if (this.problem) return false; try { localStorage.setItem(k, v); return true } catch { return false } }
   requestAd(): Promise<AdResult> { return Promise.resolve('adsDisabled') }
 }
 interface SDK {
@@ -34,12 +41,13 @@ interface SDK {
   game: { gameplayStart(): void; gameplayStop(): void; loadingStart(): void; loadingStop(): void; happytime(): void; settings?: { muteAudio?: boolean }; addSettingsChangeListener(f: (s: { muteAudio?: boolean }) => void): void }
   ad: { requestAd(k: AdKind, cb: { adStarted(): void; adFinished(): void; adError(e: { code?: string }): void }): void; hasAdblock(): Promise<boolean> }
   data: { getItem(k: string): string | null; setItem(k: string, v: string): void }
-  user?: { systemInfo?: { locale?: string } }
+  user?: { systemInfo?: { locale?: string; device?: { type?: string } }; addAuthListener?(f: (u: unknown) => void): void }
 }
 class CrazyPlatform implements Platform {
-  name = 'crazygames'; adsAvailable = ADS_ENABLED; adblock = false; muted = false; locale: string
+  name = 'crazygames'; adsAvailable = ADS_ENABLED; adblock = false; muted = false; locale: string; problem = null; device: Platform['device']
   constructor(private sdk: SDK) {
     this.locale = this.quiet(() => sdk.user?.systemInfo?.locale) ?? navigator.language
+    const d = this.quiet(() => sdk.user?.systemInfo?.device?.type); this.device = d === 'mobile' || d === 'tablet' || d === 'desktop' ? d : null
     this.muted = !!this.quiet(() => sdk.game.settings?.muteAudio)
     if (ADS_ENABLED) sdk.ad.hasAdblock().then((b) => { this.adblock = b }, () => {})
   }
@@ -49,8 +57,9 @@ class CrazyPlatform implements Platform {
   gameplayStart() { this.quiet(() => this.sdk.game.gameplayStart()) }
   gameplayStop() { this.quiet(() => this.sdk.game.gameplayStop()) }
   happytime() { this.quiet(() => this.sdk.game.happytime()) }
-  load(k: string) { return this.quiet(() => this.sdk.data.getItem(k)) ?? null }
-  save(k: string, v: string) { return this.quiet(() => { this.sdk.data.setItem(k, v); return true }) ?? false }
+  read(k: string): Read { try { return { ok: true, value: this.sdk.data.getItem(k) ?? null } } catch (e) { console.warn('CrazyGames data', e); return { ok: false } } }
+  write(k: string, v: string) { return this.quiet(() => { this.sdk.data.setItem(k, v); return true }) ?? false }
+  onAccountChange(f: () => void) { this.quiet(() => this.sdk.user?.addAuthListener?.(f)) }
   onMuteChange(f: (m: boolean) => void) { this.quiet(() => this.sdk.game.addSettingsChangeListener((s) => { this.muted = !!s.muteAudio; f(this.muted) })) }
   requestAd(kind: AdKind, onStart: () => void): Promise<AdResult> {
     if (!ADS_ENABLED) return Promise.resolve('adsDisabled')
@@ -61,14 +70,18 @@ class CrazyPlatform implements Platform {
   }
 }
 const onCrazyGames = () => /(^|\.)(crazygames\.[a-z.]+|1001juegos\.com)$/.test(location.hostname) || new URLSearchParams(location.search).has('useLocalSdk')
+const URL_SDK = 'https://sdk.crazygames.com/crazygames-sdk-v3.js'
+const late = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('SDK timeout')), ms))])
+/** On CrazyGames a missing SDK is a problem to show, never a reason to quietly start a second, empty save. */
 export async function createPlatform(): Promise<Platform> {
   if (!onCrazyGames()) return new LocalPlatform()
   try {
-    await new Promise<void>((ok, no) => { const s = document.createElement('script'); s.src = 'https://sdk.crazygames.com/crazygames-sdk-v3.js'; s.onload = () => ok(); s.onerror = () => no(new Error('SDK blocked')); document.head.append(s) })
+    await late(new Promise<void>((ok, no) => { const s = document.createElement('script'); s.src = URL_SDK; s.onload = () => ok(); s.onerror = () => no(new Error('SDK blocked')); document.head.append(s) }), 10000)
     const sdk = (window as unknown as { CrazyGames: { SDK: SDK } }).CrazyGames.SDK
-    await sdk.init()
-    return sdk.environment === 'disabled' ? new LocalPlatform() : new CrazyPlatform(sdk)
-  } catch (e) { console.warn('Falling back to local platform', e); return new LocalPlatform() }
+    await late(sdk.init(), 10000)
+    if (sdk.environment === 'disabled') return new LocalPlatform('sdk')
+    return new CrazyPlatform(sdk)
+  } catch (e) { console.warn('CrazyGames SDK unavailable', e); return new LocalPlatform('sdk') }
 }
 /** Anonymous funnel events. Kept in memory until a real analytics sink is chosen. */
 export const analytics: { name: string; at: number; data?: object }[] = []
