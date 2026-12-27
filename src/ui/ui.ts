@@ -1,402 +1,398 @@
 import './style.css'
-import { icon } from '../assets'
+import { TOWN_POS, icon } from '../assets'
 import type { Sound } from '../audio'
-import { BAL, CROPS, CUSTOMERS, DECOR, MOODS, RECIPES, basePrice, crop, decorItem, recipe } from '../core/data'
+import { BAL, CROPS, RECIPES, crop, decorItem, recipe, sellPrice } from '../core/data'
 import type { Game } from '../core/game'
-import { LOTS, TOWN, type LotId, type TownEvent } from '../core/town'
-import type { DecorSlot, GameEvent, Order } from '../core/types'
-import { locale, productName, setLocale, t } from '../i18n'
+import { TOWN, type LotId, type TownEvent } from '../core/town'
+import type { GameEvent, Order, StationId } from '../core/types'
+import { productName, setLocale, t } from '../i18n'
 import { track, type Platform } from '../platform'
-import { AGAIN_X, RECIPE_Y, SEED_Y, custX, jobPos, plotX, plotY, recipeX, seedX, slotX, slotY } from '../scenes/layout'
+import { custX, jobPos, plotX, plotY, slotX, slotY, stationX } from '../scenes/layout'
 import type { Screen } from '../scenes/base'
-import type { SceneUI, ShopScene } from '../scenes/ShopScene'
-import { Places } from './places'
+import type { ShopScene } from '../scenes/ShopScene'
+import type { SaveState } from '../store'
+import { esc, giving, list, needs, num } from './html'
+import { Panels } from './panels'
+import { Places, topButton } from './places'
 
-type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'over' | 'sureRun'
-/** Moves between screens; main.ts owns the scenes. */
-export interface Nav { load(s: Screen): Promise<void>; show(s: Screen): void; restart(g: 'drop' | 'blocks'): void; shaken(): void; season(n: number): Promise<void>; refresh(): void; blocksChanged(): void }
-/** Reading these must cost nothing: growth, crafting, patience and combo wait. */
-const PAUSES: Overlay[] = ['codex', 'decor', 'settings', 'dew', 'sureReset', 'sureDay']
-const CLOSABLE: Overlay[] = [...PAUSES, 'lot', 'board', 'festival', 'sureRun']
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-const num = (n: number) => n.toLocaleString('en-US')
+type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'intro' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'feast' | 'over' | 'sureRun' | 'rules' | 'merge'
+/** What main.ts does for the interface: scenes, storage and leaving. */
+export interface Host {
+  load(s: Screen): Promise<unknown>; show(s: Screen): void; restart(g: 'drop' | 'blocks'): void; shaken(): void; blocksChanged(): void
+  loadSeason(n: number): Promise<unknown>; seasonChanged(): void; party(season: number): void; gift(id: string): void; built(l: LotId): void
+  save(): void; wipe(): void; motion(calm: boolean): void
+}
+/** The guest waits while these are open, and CrazyGames hears that play has stopped. */
+const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'dew', 'feast']
+const STAY: Overlay[] = ['closing', 'morning', 'night', 'over', 'feast', 'basket']
 
 /** HUD and panels in HTML, laid over the canvas in the same 1280x720 space. */
-export class UI implements SceneUI {
-  private seedId = 'daisy'
-  private stack: Overlay[] = []
-  private pick: number | null = null
-  private sellSlot: number | null = null
-  private stories: { customer: string; step: number; gift?: string }[] = []
-  private basket: { dew: number; coins: number } | null = null
-  private tab = { codex: 'crops', decor: 'grow' as string }
-  private busy = false; private dewNeed = 0
-  private lock: { plot: number } | 'shelf' | null = null; private lockT = 0
-  private dayEndsAt = 0
-  private shown = { coins: -1, hearts: -1, dew: -1 }
-  private hud: HTMLElement; private layer: HTMLElement; private pop: HTMLElement; private hand: HTMLElement; private coach: HTMLElement; private toasts: HTMLElement
-  private swept = false; private handAt = 0; private keys: Record<string, string> = {}
-  scene!: ShopScene; nav!: Nav
-  screen: Screen = 'shop'; private places: Places; private place: HTMLElement; private moving = false; private playingNow = false
-  constructor(private el: HTMLElement, private core: Game, private sound: Sound, private platform: Platform, private saveNow: () => void, private wipe: () => void) {
-    el.dataset.screen = 'shop'; this.places = new Places(core)
-    el.innerHTML = '<div id="hud"></div><div id="place"></div><div id="toasts" aria-live="polite"></div><div id="pop"></div><div class="hand" hidden></div><div class="coach" hidden></div><div id="layer"></div><div class="fade" hidden></div>'
-    ;[this.hud, this.place, this.toasts, this.pop, this.hand, this.coach, this.layer] = [...el.children] as HTMLElement[]
+export class UI {
+  screen: Screen = 'shop'; watering = false; party = false
+  scene!: ShopScene; host!: Host
+  readonly panels: Panels; private places: Places
+  private seedId = 'daisy'; private drawer: 'seed' | 'recipe' = 'seed'
+  private stack: Overlay[] = []; private card: { kind: 'guest' | 'shelf' | 'station'; i: number; st?: StationId; hint?: boolean } | null = null
+  private lock: { plot: number } | 'shelf' | null = null; private lockT = 0; private pair: [number, number] | null = null
+  private moving = false; private busy = false; private sleepy = false; private dayEndsAt = 0; private nightDone: (() => void) | null = null; private playingNow = false
+  private saveState: SaveState = 'saved'
+  private hud: HTMLElement; private layer: HTMLElement; private pop: HTMLElement; private hand: HTMLElement; private coach: HTMLElement; private toasts: HTMLElement; private place: HTMLElement; private noteEl: HTMLElement; private fade: HTMLElement
+  private keys: Record<string, string> = {}; private shown: Record<string, number> = {}
+  private touchedAt = performance.now(); private coachAt = 0; private held: { el: HTMLElement; x: number; y: number } | null = null; private late = false
+  constructor(private el: HTMLElement, private core: Game, private sound: Sound, private platform: Platform) {
+    el.dataset.screen = 'shop'; this.places = new Places(core); this.panels = new Panels(core, () => platform.muted)
+    el.innerHTML = '<div id="hud"></div><div id="place"></div><div id="note"></div><div id="pop"></div><div class="hand" hidden></div><div class="coach" hidden role="status"></div><div id="layer"></div><div id="toasts" aria-live="polite"></div><div class="fade" hidden></div>'
+    ;[this.hud, this.place, this.noteEl, this.pop, this.hand, this.coach, this.layer, this.toasts, this.fade] = [...el.children] as HTMLElement[]
     const turn = document.createElement('div'); turn.className = 'turn'; document.getElementById('root')!.append(turn)
-    // Seeds and recipes answer on press, so a counter refresh between press and release can never swallow the tap.
-    const quick = ['seed', 'craft', 'again'], hit = (e: Event) => { const b = (e.target as Element).closest<HTMLElement>('[data-a]'); return b && !(b as HTMLButtonElement).disabled ? b : null }
-    el.addEventListener('pointerdown', (e) => { const b = hit(e); if (b && e.button === 0 && quick.includes(b.dataset.a!)) { this.sound.unlock(); this.act(b.dataset.a!, b.dataset.v ?? '', b) } })
-    el.addEventListener('click', (e) => { const b = hit(e); if (b && (e.detail === 0 || !quick.includes(b.dataset.a!))) { this.sound.unlock(); this.act(b.dataset.a!, b.dataset.v ?? '', b) } })
-    el.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; const s = this.core.s.settings; if (i.name === 'music' || i.name === 'sfx') { s[i.name] = Number(i.value) / 100; this.sound.unlock(); this.sound.setVolumes(s.music, s.sfx); if (i.name === 'sfx') this.sound.tap() } })
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (this.pick !== null) this.closePick(); else if (this.stack.length && CLOSABLE.includes(this.stack.at(-1)!)) this.close() } })
+    const hit = (e: Event) => { const b = (e.target as Element).closest<HTMLElement>('[data-a]'); return b && !(b as HTMLButtonElement).disabled ? b : null }
+    // A button acts on release, and only if the finger is still on it and has not been scrolling.
+    el.addEventListener('pointerdown', (e) => { this.touchedAt = performance.now(); const b = hit(e); this.held = b && e.button === 0 ? { el: b, x: e.clientX, y: e.clientY } : null })
+    el.addEventListener('pointermove', (e) => { if (this.held && Math.hypot(e.clientX - this.held.x, e.clientY - this.held.y) > 8) this.held = null })
+    const free = () => { this.held = null; if (this.late) { this.late = false; this.renderHud() } }
+    el.addEventListener('click', (e) => { const b = hit(e), h = this.held, key = e.detail === 0; if (b && (key || h?.el === b)) { this.sound.unlock(); this.act(b.dataset.a!, b.dataset.v ?? '', b) } free() })
+    addEventListener('pointerup', () => setTimeout(() => { if (this.held || this.late) free() }, 0)); addEventListener('pointercancel', free)
+    el.addEventListener('input', (e) => { const i = e.target as HTMLInputElement, s = this.core.settings; if (i.name === 'music' || i.name === 'sfx') { s[i.name] = Number(i.value) / 100; this.sound.unlock(); this.sound.setVolumes(s.music, s.sfx); if (i.name === 'sfx') this.sound.tap() } })
+    addEventListener('keydown', (e) => this.onKey(e))
     core.on((e) => this.onEvent(e)); core.town.on((e) => this.onTown(e))
+    if (core.s.day === 1 && core.s.tutorial < 4) this.drawer = core.canCraft(recipe('spring_posy')) ? 'recipe' : 'seed'
     this.refreshText()
   }
-  refreshText() { document.querySelector('.turn')!.innerHTML = icon('ui_rotate', 120) + `<span>${t('rotate')}</span>`; document.title = t('title'); this.keys = {}; this.shown = { coins: -1, hearts: -1, dew: -1 }; this.renderHud(); this.placeHud(); this.renderLayer() }
-
-  // ---- what the scene asks ----
-  seed() { return this.seedId }
-  paused() { return this.stack.length > 0 || this.pick !== null || this.screen !== 'shop' }
-  /** True while a panel covers the current screen. */
-  blocked() { return this.stack.length > 0 || this.moving }
-  tapped() { this.sound.unlock(); if (this.lock) this.showLock(null); if (this.pick !== null) this.closePick() }
-  swipeEnded() { this.swept = true }
-  toast(msg: string, ic = '') { this.toasts.innerHTML = `<div class="toast">${ic}${esc(msg)}</div>`; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => (this.toasts.innerHTML = ''), 2300) }
-  private toastT = 0
-  combo(n: number, x: number, y: number) { const d = document.createElement('div'); d.className = 'combo'; d.textContent = '×' + n; d.style.left = x + 'px'; d.style.top = y + 'px'; this.el.insertBefore(d, this.pop); setTimeout(() => d.remove(), 700) }
-  sellButton(i: number | null) { this.sellSlot = i; this.renderPop() }
-  private wantText(o: Order) { const w = this.core.wants(o); return w.length ? [...new Set(w.map((p) => productName(p.recipe, p.tier)))].join(' + ') : '' }
-  /** Says which step is missing before this order can be handed over, and points at it. */
-  hintFor(o: Order) {
-    const step = this.core.missingStep(o)
-    if (step === 'shelve') { this.toast(t('toast.shelve')); this.scene.glowShelf(); return }
-    if (step === 'making') { this.toast(t('toast.making')); return }
-    if (o.kind === 'mood') { this.toast(t('toast.mood')); this.pulse('[data-a=open][data-v=codex]'); return }
-    const w = this.core.wants(o)[0]
-    this.pulse(`[data-a=craft][data-v=${w.recipe}]`)
-    this.toast(w.tier === 2 ? t('morning.merge') : t('toast.make', { x: productName(w.recipe) }))
+  private onKey(e: KeyboardEvent) {
+    this.touchedAt = performance.now()
+    if (e.key === 'Escape') { if (this.card || this.lock) this.closePop(); else if (this.stack.length) { if (!STAY.includes(this.stack.at(-1)!)) this.act('close', '', this.el) } else if (this.watering) this.setWater(false); else if (this.screen !== 'shop' && !this.party) void this.go(this.screen === 'town' ? 'shop' : 'town') }
+    // Keep Tab inside the open panel.
+    if (e.key === 'Tab' && this.stack.length) { const all = [...this.layer.querySelectorAll<HTMLElement>('button,input')]; if (!all.length) return; const i = all.indexOf(document.activeElement as HTMLElement); if (i < 0 || (e.shiftKey ? i === 0 : i === all.length - 1)) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus() } }
   }
-  private pulse(sel: string) { const c = this.hud.querySelector<HTMLElement>(sel); if (!c) return; c.classList.remove('pulse'); void c.offsetWidth; c.classList.add('pulse') }
-  /** A small button over something locked, saying what opens it. Tapping it goes to the Grow page. */
-  lockAt(i: number) { this.showLock({ plot: i }) }
-  showLock(l: { plot: number } | 'shelf' | null) { this.lock = l; clearTimeout(this.lockT); if (l) this.lockT = window.setTimeout(() => this.showLock(null), 3500); this.renderPop() }
-  pickFor(slot: number) { this.pick = slot; this.renderPop() }
-  private closePick() { this.pick = null; this.renderPop() }
+  refreshText() { document.querySelector('.turn')!.innerHTML = icon('ui_rotate', 120) + `<span>${t('rotate')}</span>`; document.title = t('title'); this.keys = {}; this.renderAll() }
+  renderAll() { this.renderHud(); this.placeHud(); this.renderPop(); this.renderLayer() }
 
-  // ---- overlays ----
-  open(o: Overlay) { this.pick = null; this.sellSlot = null; if (!this.stack.includes(o)) this.stack.push(o); this.lock = null; this.renderPop(); this.renderLayer(); this.play() }
-  close() { this.stack.pop(); this.renderLayer(); this.saveNow(); this.play() }
-  /** Tells the host site when real play starts and stops, once per change. */
+  // ---- what the scenes ask ----
+  get letterWho() { return this.places.reply?.letter.who ?? this.core.town.letter?.who ?? '' }
+  seed() { return this.seedId }
+  paused() { return this.stack.length > 0 || this.screen !== 'shop' }
+  blocked() { return this.stack.length > 0 || this.moving || this.party }
+  /** Guests only lose patience while the player can really serve them. */
+  get guestsWait() { return this.screen === 'shop' && !this.stack.length && this.card?.kind !== 'guest' }
+  tapped() { this.touchedAt = performance.now(); this.sound.unlock(); if (this.card || this.lock) this.closePop() }
+  swipeEnded() { if (this.core.s.day === 1 && this.core.s.ordersDone < 3 && this.wanted().some((r) => this.core.canCraft(recipe(r)))) this.setDrawer('recipe') }
+  private toastT = 0
+  toast(msg: string, ic = '') { this.toasts.innerHTML = `<div class="toast">${ic ? icon(ic, 34) : ''}${esc(msg)}</div>`; clearTimeout(this.toastT); this.toastT = window.setTimeout(() => (this.toasts.innerHTML = ''), 2600) }
+  combo(n: number, x: number, y: number) { const d = document.createElement('div'); d.className = 'combo'; d.textContent = '×' + n; d.style.left = x + 'px'; d.style.top = y + 'px'; this.el.insertBefore(d, this.pop); setTimeout(() => d.remove(), 700) }
+  shelfMenu(i: number | null) { this.card = i === null ? null : { kind: 'shelf', i }; this.renderPop() }
+  station(st: StationId) { if (!this.core.s.jobs[st].length) { this.setDrawer('recipe'); return } this.card = { kind: 'station', i: 0, st }; this.renderPop() }
+  showLock(l: { plot: number } | 'shelf' | null) { if (l) this.sound.no(); this.lock = l; clearTimeout(this.lockT); if (l) this.lockT = window.setTimeout(() => this.showLock(null), 4000); this.renderPop() }
+  askMerge(from: number, to: number) { this.pair = [from, to]; this.open('merge') }
+  private setWater(on: boolean) { this.watering = on; this.el.classList.toggle('watering', on); this.renderHud() }
+  water(i: number) {
+    const st = this.core.stage(i); if (st === 'empty') return
+    if (st === 'ripe') { this.setWater(false); this.core.harvest(i, 1); return }
+    if (this.core.s.dew < BAL.ripenDew) { this.setWater(false); this.needDew(BAL.ripenDew); return }
+    this.core.ripen(i); if (this.core.s.dew < BAL.ripenDew) this.setWater(false)
+  }
+  private needDew(n: number) { this.sound.no(); this.panels.dewNeed = n; this.open('dew') }
+  private closePop() { const shelf = this.card?.kind === 'shelf'; this.card = null; if (shelf) this.scene.select(-1); clearTimeout(this.lockT); this.lock = null; this.renderPop() }
+  /** One matching gift is handed over at once; anything unclear opens the guest's card. */
+  guest(c: number) {
+    const o = this.core.s.orders[c]; if (!o) return
+    const m = this.core.matches(c); if (o.kind !== 'mood' && m.length === 1) { this.core.deliver(c, m[0]); return }
+    this.sound.tap(); this.sound.voice(o.customer); this.card = { kind: 'guest', i: c }; this.renderPop()
+  }
+  /** Recipes somebody at the counter is waiting for right now. */
+  private wanted() { return this.core.s.orders.flatMap((o) => (o ? this.core.wants(o).map((p) => p.recipe) : [])) }
+
+  // ---- panels ----
+  open(o: Overlay) { this.closePop(); if (!this.stack.includes(o)) this.stack.push(o); this.renderLayer(); this.layer.querySelector<HTMLElement>('.panel .btn, .panel button')?.focus({ preventScroll: true }); this.play() }
+  close() { this.stack.pop(); this.renderLayer(); this.host.save(); this.play() }
+  /** One place decides whether real play is going on; the host site hears each change once. */
   play() {
-    const run = this.screen === 'drop' || this.screen === 'blocks' ? this.core.s.town.runs[this.screen] : null
-    const on = !this.stack.length && !this.moving && (this.screen === 'shop' ? this.core.s.phase === 'SERVICE' : !!run && !run.over)
+    const s = this.core.s, run = this.screen === 'drop' || this.screen === 'blocks' ? s.town.runs[this.screen] : null
+    const on = !this.party && !this.stack.some((x) => STOPS.includes(x)) && (this.screen === 'shop' ? s.phase === 'SERVICE' : run ? !run.over : true)
     if (on !== this.playingNow) { this.playingNow = on; if (on) this.platform.gameplayStart(); else this.platform.gameplayStop() }
   }
+  resume() { const p = this.core.s.phase; if (p === 'CLOSING' && !this.stack.includes('closing')) this.stack.unshift('closing'); if (p === 'MORNING' && !this.stack.includes('morning')) this.stack.unshift('morning'); this.renderLayer(); this.play() }
+  setSaveState(s: SaveState) { this.saveState = s; this.renderHud(); this.placeHud() }
+  offerBasket(b: { id: string; dew: number; coins: number }) { this.panels.basket = b; track('offline_return'); this.open('basket') }
+  get basketWaiting() { return !!this.panels.basket }
 
   // ---- moving between screens ----
+  private veil(on: boolean) { const f = this.fade; if (on) { f.hidden = false; void f.offsetWidth; f.classList.add('on') } else { f.classList.remove('on'); setTimeout(() => { if (!this.moving) f.hidden = true }, 280) } }
   async go(to: Screen) {
     if (this.moving || to === this.screen) return
-    const c = this.core.town, s = this.core.s, fade = this.el.querySelector<HTMLElement>('.fade')!
-    this.moving = true; this.scene.select(-1); this.showLock(null); this.closePick(); this.play(); fade.hidden = false; void fade.offsetWidth; fade.classList.add('on')
-    const slow = new Promise((r) => setTimeout(r, s.settings.reducedMotion ? 60 : 260))
-    if (to === 'town') { if (!s.town.visited) track('town_visited'); s.town.visited = true }
-    if (to === 'drop' && (!s.town.runs.drop || s.town.runs.drop.over)) c.startDrop()
-    if (to === 'blocks' && (!s.town.runs.blocks || s.town.runs.blocks.over)) c.startBlocks()
-    const clear = () => { fade.classList.remove('on'); setTimeout(() => { if (!this.moving) fade.hidden = true }, 300) }
-    try { await Promise.all([slow, this.nav.load(to)]) } catch { this.moving = false; clear(); this.toast(t('toast.load')); this.play(); return } // offline: stay where we are
-    this.stack = []; this.screen = to; this.el.dataset.screen = to; this.nav.show(to); this.moving = false
-    if (to === 'shop') this.resume(); else this.renderLayer()
-    this.renderHud(); this.placeHud(); this.saveNow(); this.play(); clear()
+    const c = this.core.town, s = this.core.s; this.moving = true; this.setWater(false); this.closePop(); this.scene.select(-1); this.veil(true)
+    try { await Promise.all([new Promise((r) => setTimeout(r, this.core.settings.reducedMotion ? 40 : 240)), this.host.load(to)]) } catch { this.moving = false; this.veil(false); this.toast(t('toast.load')); return } // offline: stay where we are
+    if (to === 'town' && !s.town.visited) { s.town.visited = true; track('town_visited') }
+    let first = false
+    if (to === 'drop' || to === 'blocks') { const r = s.town.runs[to]; first = !s.town.best[to] && !r?.score; if (!r || r.over) { if (to === 'drop') c.startDrop(); else c.startBlocks() } }
+    this.places.reply = null; this.stack = []; this.note(''); this.toasts.innerHTML = ''; this.screen = to; this.el.dataset.screen = to; this.host.show(to); this.moving = false
+    if (to === 'shop') this.resume(); this.renderAll(); if (first) this.open('rules'); this.host.save(); this.play(); this.veil(false)
   }
-  placeHud() { if (this.screen === 'shop') { this.put('place', this.place, ''); return } this.put('place', this.place, this.places.hud(this.screen)) }
+  placeHud() { this.put('place', this.place, this.screen === 'shop' ? '' : this.places.hud(this.screen, this.party)); if (this.screen === 'desk') this.host.gift(this.places.gift) }
   private onTown(e: TownEvent) {
     switch (e.type) {
-      case 'opened': if (this.el.dataset.screen === 'shop') { track('town_opened'); setTimeout(() => { if (this.screen !== 'shop' || this.stack.length) return; this.toast(t('town.fresh'), icon('ui_map', 38)); this.pulse('[data-v=town]') }, 2600) } break
-      case 'questDone': this.toast(t('quest.done'), icon('ui_check', 34)); break
-      case 'built': this.sound.fanfare(); track('town_built', { lot: e.lot, level: e.level }); this.close(); if (this.core.town.finished) setTimeout(() => { if (this.screen === 'town' && !this.stack.length) { this.platform.happytime(); this.sound.fanfare(); this.open('festival') } }, 1800); break
-      case 'poor': this.sound.no(); if (e.what === 'dew') { this.dewNeed = TOWN.powerDew; this.open('dew') } else this.toast(t('toast.' + e.what)); break
-      case 'over': this.places.newBest = e.best; track('round_over', { game: e.game, score: this.core.s.town.runs[e.game]!.score }); setTimeout(() => { if (this.screen === e.game && this.core.s.town.runs[e.game]?.over) { this.sound.fanfare(); this.open('over') } }, 1100); this.play(); break
-      case 'petals': if (e.from === 'quest' || e.from === 'blocks' || e.from === 'drop') this.sound.dew(); break
+      case 'opened': track('town_unlock'); setTimeout(() => { if (this.screen !== 'shop' || this.stack.length) return; this.toast(t('town.fresh'), 'ui_map'); this.pulse('[data-v=town]') }, 1800); break
+      case 'questDone': this.toast(t('quest.done'), 'ui_check'); break
+      case 'built': {
+        this.sound.fanfare(); track('repair', { id: e.lot, level: e.level }); this.stack = []; this.host.save(); this.host.built(e.lot)
+        const say = e.level > 1 ? 'lot.better' : 'built.' + e.lot; this.toast(t(say), 'ui_star')
+        if (e.lot === 'post' && e.level === 1) setTimeout(() => { if (this.screen === 'town' && !this.stack.length && this.core.town.letter) this.note(`<button class="note" data-a="go" data-v="desk">${icon('cust_poppy_thanks', 64)}<span>${t('town.mail')}</span><b>${t('post.read')} ›</b></button>`) }, 1500); break
+      }
+      case 'answered': this.sound.fanfare(); this.places.reply = { letter: e.letter, gift: e.gift, coins: e.coins }; track('letter', { id: e.letter.who, gift: e.gift }); this.host.save(); break
+      case 'extra': this.sound.deliver(true); this.toast(t('bakery.done', { n: e.coins }), 'ui_coin'); this.host.save(); break
+      case 'season': this.panels.feast = { season: e.season - 1, decor: e.decor }; track('season_end', { season: e.season }); this.host.save(); break
+      case 'poor': if (e.what === 'dew') this.needDew(TOWN.powerDew); else { this.sound.no(); this.toast(t('toast.' + e.what)) } break
+      case 'over': this.panels.newBest = e.best; track('round_over', { game: e.game, score: this.core.s.town.runs[e.game]!.score }); this.host.save(); this.play(); setTimeout(() => { if (this.screen === e.game && this.core.s.town.runs[e.game]?.over && !this.stack.length) { this.sound.fanfare(); this.open('over') } }, 900); break
+      case 'petals': if (e.from !== 'order' && e.from !== 'day') this.sound.dew(); if (e.from === 'drop' || e.from === 'blocks') this.host.save(); break
     }
-    this.placeHud(); this.renderHud()
+    this.placeHud(); this.renderHud(); if (this.stack.length || this.layer.firstChild) this.renderLayer()
   }
-  get basketWaiting() { return !!this.basket }
-  offerBasket(b: { dew: number; coins: number }) { this.basket = b; track('offline_return'); this.open('basket') }
-  resume() { const p = this.core.s.phase; if (p === 'CLOSING') this.stack.unshift('closing'); if (p === 'MORNING') this.stack.unshift('morning'); this.renderLayer() }
+  note(html: string) { this.noteEl.innerHTML = html }
 
   private onEvent(e: GameEvent) {
     const s = this.core.s
     switch (e.type) {
       case 'harvested': track('first_harvest'); break
-      case 'craftStarted': track('first_craft'); break
+      case 'craftStarted': track('first_craft'); if (s.day === 1 && s.tutorial >= 4 && s.tutorial < 7) this.drawer = 'seed'; break
       case 'partial': this.toast(t('toast.partial')); break
-      case 'refused': { const o = s.orders[e.slot]; if (o) this.toast(t('toast.wrong', { x: this.wantText(o) })); break }
-      case 'rescue': this.toast(t('toast.rescue', { n: e.coins }), icon('ui_coin', 34)); break
+      case 'refused': { const o = s.orders[e.slot]; if (o) this.toast(o.kind === 'mood' ? t('wrong.' + o.mood) : t('toast.wrong', { x: this.wantText(o) })); break }
+      case 'rescue': this.toast(t('toast.rescue', { n: e.coins }), 'ui_coin'); break
+      case 'gifted': this.toast(t(e.why === 'spring' ? 'event.spring' : 'toast.daisies'), 'item_' + e.crop); break
+      case 'rain': this.toast(t('event.rain'), 'ui_dew'); break
+      case 'market': this.toast(t(e.decor ? 'event.market' : 'event.marketPetals', { n: e.petals }), e.decor ?? 'ui_petal'); break
+      case 'orderSwapped': this.closePop(); this.toast(t('toast.swapped')); break
       case 'planted': if (e.crop === 'strawberry' && s.tutorial >= 4 && s.tutorial < 6) s.tutorial = 6; break
       case 'delivered':
-        track('first_delivery'); if (e.order.kind === 'mood') track('mood_order_result', { mood: e.order.mood, right: e.result === 'right', step: s.day })
-        s.tutorial = Math.max(s.tutorial, 4); if (e.featured) this.toast(t('toast.featured'), icon('mood_' + this.core.featured, 34))
-        this.saveNow()
-        if (this.core.dayFinished) this.dayEndsAt = Date.now() + 2100
-        break
-      case 'merged': track('merge_done'); break
-      case 'story': this.stories.push(e); break
-      case 'sticker': this.toast(t('toast.sticker'), icon('mood_' + e.mood, 36)); this.sound.fanfare(); break
+        track('first_delivery'); track('deliver', { id: e.product.recipe }); if (e.order.first) { this.drawer = 'seed'; this.seedId = 'strawberry'; this.note(`<button class="note" data-a="intro" data-v="">${icon('cust_poppy_thanks', 60)}<span>${t('intro.note')}</span><b>${t('post.read')} ›</b></button>`); setTimeout(() => { if (this.noteEl.querySelector('[data-a=intro]')) this.note('') }, 14000) }
+        if (s.tutorial < 4) s.tutorial = 4
+        if (e.featured) this.toast(t('toast.featured'), 'mood_' + this.core.featured)
+        if (this.core.dayFinished) this.dayEndsAt = performance.now() + (this.core.settings.reducedMotion ? 900 : 2000)
+        setTimeout(() => this.host.save(), 0); break
+      case 'story': this.panels.stories.push(e); break
+      case 'sticker': this.toast(t('toast.sticker'), 'mood_' + e.mood); this.sound.fanfare(); break
       case 'blocked':
-        this.sound.no()
-        if (e.reason === 'dew') break // the button that asked opens the help panel
-        if (e.reason === 'seed') { const id = e.crop ?? this.seedId; this.shake(`[data-a=seed][data-v=${id}]`); this.toast(t('toast.seed', { n: crop(id).seed }), icon('ui_coin', 34)); break }
+        this.sound.no(); if (e.reason === 'dew') break // the button that asked opens the help panel
+        if (e.reason === 'seed') { const id = e.crop ?? this.seedId; this.shake(`[data-a=seed][data-v=${id}]`); this.toast(t('toast.seed', { n: this.core.seedPrice(id) - s.coins }), 'ui_coin'); break }
         this.toast(e.reason === 'ingredients' ? t('toast.ingredients', { x: this.missing }) : t('toast.' + e.reason)); break
       case 'phase':
-        this.saveNow()
-        if (e.phase === 'CLOSING') { track('day_complete', { day: s.day }); this.platform.happytime(); this.sound.play('night'); this.sound.fanfare(); this.open('closing'); if (this.stories.length) this.open('story') }
+        this.card = null; this.note(''); this.dayEndsAt = 0
+        if (e.phase === 'CLOSING') { track('day_end', { day: s.day }); if (s.day === 1) this.platform.happytime(); this.sound.play('night'); this.sound.fanfare(); this.open('closing') }
         if (e.phase === 'MORNING') { this.sound.play('day'); this.stack = []; this.open('morning') }
-        if (e.phase === 'SERVICE') { this.stack = []; this.renderLayer(); this.play() }
-        break
-      case 'decor': if (e.bought) { track('decor_bought', { id: e.id }); this.sound.deliver(true); if (this.core.completeTheme() && decorItem(e.id).theme === this.core.completeTheme()) this.toast(t('decor.setDone')) } else this.sound.tap(); this.saveNow(); this.renderLayer(); break
-      case 'upgraded': this.sound.fanfare(); this.saveNow(); this.renderLayer(); break
+        if (e.phase === 'SERVICE') { this.stack = []; this.renderPop(); this.renderLayer(); this.play(); if (e.restarted) this.toast(t('toast.restarted')) }
+        setTimeout(() => this.host.save(), 0); break
+      case 'decor': if (e.bought) { track('decor_bought', { id: e.id }); this.sound.deliver(true); if (this.core.completeTheme() && decorItem(e.id).theme === this.core.completeTheme()) this.toast(t('decor.setDone')) } else this.sound.tap(); this.host.save(); this.renderLayer(); break
+      case 'upgraded': this.sound.fanfare(); this.host.save(); this.renderLayer(); break
+      case 'craftCollected': case 'craftCancelled': case 'merged': case 'split': case 'sold': case 'state': if (this.card?.kind === 'station' || this.card?.kind === 'guest') this.renderPop(); break
     }
     this.renderHud()
   }
   private missing = ''
+  private wantText(o: Order) { return list([...new Set(this.core.wants(o).map((p) => productName(p.recipe, p.tier)))]) }
+  private setDrawer(d: 'seed' | 'recipe') { this.drawer = d; this.renderHud(); if (d === 'recipe') { const w = this.wanted().find((r) => this.hud.querySelector(`[data-a=craft][data-v=${r}]`)); if (w) this.hud.querySelector(`[data-v=${w}]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } }
 
-  private act(a: string, v: string, b: HTMLElement) {
+  act(a: string, v: string, b: HTMLElement) {
     const c = this.core, s = c.s
-    if (this.busy) return
+    if (this.busy && a !== 'skip') return
     switch (a) {
-      case 'seed': this.seedId = v; this.sound.tap(); this.renderHud(); break
-      case 'again': {
-        if (this.paused()) break
-        const r = c.replantAll(); if (!r.planted) { if (!r.missed) this.sound.no(); break }
-        this.sound.tap(); this.floatCost(r.cost)
-        if (r.missed) this.toast(t('toast.again', { a: r.planted, b: r.missed }), icon('ui_coin', 34))
-        if (s.tutorial === 6) s.tutorial = 7
-        this.renderHud(); break
-      }
+      // shop
+      case 'drawer': this.sound.tap(); this.setDrawer(v as 'seed' | 'recipe'); break
+      case 'slide': this.hud.querySelector('.cards')?.scrollBy({ left: Number(v) * 400, behavior: c.settings.reducedMotion ? 'auto' : 'smooth' }); break
+      case 'seed': this.seedId = v; this.setWater(false); this.sound.tap(); this.renderHud(); break
+      case 'plantfor': this.seedId = v; this.closePop(); this.setDrawer('seed'); this.sound.tap(); this.pulse(`[data-a=seed][data-v=${v}]`); break
       case 'craft': {
-        if (this.paused()) { if (this.pick !== null) this.closePick(); else return }
-        const r = recipe(v); this.missing = Object.entries(r.inputs).filter(([k, n]) => (s.inventory[k] ?? 0) < n).map(([k, n]) => `${t('crop.' + k)} ×${n - (s.inventory[k] ?? 0)}`).join(locale() === 'zh' ? '、' : ', ')
-        if (!c.craft(v)) this.shake(b)
-        this.renderHud(); break
+        if (this.paused()) return
+        const r = recipe(v); this.missing = list(Object.entries(r.inputs).filter(([k, n]) => c.have(k) < n).map(([k, n]) => `${t('crop.' + k)} ×${n - c.have(k)}`))
+        if (!c.craft(v)) this.shake(b); else if (this.card) this.closePop(); this.renderHud(); break
       }
-      case 'sell': if (this.sellSlot !== null) { const i = this.sellSlot; this.scene.select(-1); c.sellShelf(i) } break
-      case 'give': { const slot = this.pick; this.closePick(); if (slot !== null) c.deliver(slot, Number(v)); break }
-      case 'unpick': this.closePick(); break
-      case 'lock': this.sound.tap(); this.tab.decor = 'grow'; this.open('decor'); break
-      case 'dewhelp': this.sound.tap(); this.dewNeed = 0; this.open('dew'); break
-      case 'book': this.sound.tap(); this.tab.codex = 'moods'; this.open('codex'); break
-      case 'open': this.sound.tap(); if (v === 'decor' && this.tab.decor === 'grow' && s.day === 1) this.tab.decor = 'cloth'; this.open(v as Overlay); break
-      case 'close': this.sound.tap(); if (this.stack.at(-1) === 'story') { this.stories.shift(); if (this.stories.length) { this.renderLayer(); break } } this.close(); break
-      case 'tab': { const [k, x] = v.split('.'); this.tab[k as 'codex' | 'decor'] = x; this.sound.tap(); this.renderLayer(); break }
+      case 'harvest': if (this.paused()) break; if (!c.harvestAll()) { this.sound.no(); this.toast(t('toast.notripe')) } else this.swipeEnded(); break
+      case 'again': { if (this.paused()) break; const r = c.replantAll(); if (!r.planted) { if (!r.missed) { this.sound.no(); this.toast(t('toast.noplot')) } break } this.sound.tap(); if (r.missed) this.toast(t('toast.again', { a: r.planted, b: r.missed }), 'ui_coin'); if (s.tutorial === 6) s.tutorial = 7; this.renderHud(); break }
+      case 'water': if (this.watering) { this.setWater(false); break } if (s.dew < BAL.ripenDew) { this.needDew(BAL.ripenDew); break } this.sound.tap(); this.setWater(true); this.toast(t('toast.water', { n: BAL.ripenDew }), 'ui_dew'); break
+      case 'deliver': {
+        if (this.paused()) break
+        const ready = s.orders.findIndex((o, i) => o && c.matches(i).length), any = s.orders.findIndex(Boolean)
+        if (ready >= 0) this.guest(ready); else if (any >= 0) { this.scene.shakeGuest(any); this.card = { kind: 'guest', i: any }; this.sound.no(); this.renderPop() } else this.toast(t('toast.nobody')); break
+      }
+      case 'sell': if (this.card?.kind === 'shelf') { const i = this.card.i; this.scene.select(-1); c.sellShelf(i) } break
+      case 'split': if (this.card?.kind === 'shelf') { const i = this.card.i; this.scene.select(-1); c.split(i) } break
+      case 'give': { const slot = this.card?.i; const ok = slot !== undefined && c.deliver(slot, Number(v)); if (ok) this.closePop(); else this.renderPop(); break }
+      case 'hint': if (this.card) { this.card.hint = true; this.sound.tap(); this.renderPop() } break
+      case 'swap': if (this.card) c.swapOrder(this.card.i); break
+      case 'cancel': if (this.card?.st) { this.sound.tap(); c.cancel(this.card.st, Number(v)); if (!s.jobs[this.card.st].length) this.closePop(); else this.renderPop() } break
+      case 'unpop': this.sound.tap(); this.closePop(); break
+      case 'lock': this.sound.tap(); this.panels.tab.decor = 'grow'; this.open('decor'); break
+      case 'dewhelp': this.sound.tap(); this.panels.dewNeed = 0; this.open('dew'); break
+      case 'retry': this.host.save(); if (this.saveState === 'saved') this.toast(t('save.ok'), 'ui_check'); break
+      // panels
+      case 'intro': this.sound.tap(); this.note(''); this.open('intro'); break
+      case 'open': this.sound.tap(); this.panels.look = null; this.open(v as Overlay); break
+      case 'close': this.sound.tap(); if (this.stack.at(-1) === 'story') { this.panels.stories.shift(); if (this.panels.stories.length) { this.renderLayer(); break } if (this.sleepy) { void this.goodnight(); break } } this.close(); break
+      case 'tab': { const [k, x] = v.split('.'); this.panels.tab[k as 'codex' | 'decor'] = x; this.panels.look = null; this.sound.tap(); this.renderLayer(); const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = 0; break }
+      case 'look': this.panels.look = v; this.sound.tap(); this.renderLayer(); this.layer.querySelector('.scroll')?.scrollTo({ top: 0 }); break
       case 'decor': c.chooseDecor(v); break
-      case 'grow': if (v === 'plots') c.buyPlots(); else if (v === 'shelf') c.buyShelf(); else c.buyStation(v as 'bench' | 'pot'); break
+      case 'grow': c.buy(v as 'plots' | 'shelf' | 'work'); break
+      case 'merge': { const p = this.pair; this.close(); if (p) c.merge(...p); break }
+      case 'teach': s.tutorial = Math.min(s.tutorial, s.ordersDone || s.day > 1 ? 4 : 0); this.stack = []; this.renderLayer(); this.touchedAt = -1e9; this.play(); this.toast(t('toast.teach')); break
+      // places
       case 'go': this.sound.tap(); void this.go(v as Screen); break
-      case 'lot': this.sound.tap(); this.places.lot = v as LotId; this.open('lot'); break
-      case 'build': if (LOTS.includes(v as LotId)) { c.town.build(v as LotId); this.saveNow() } break
-      case 'claim': c.town.claim(Number(v)); this.saveNow(); this.renderLayer(); break
-      case 'season': this.sound.tap(); void this.turnSeason(); break
-      case 'round': { const g = v as 'drop' | 'blocks'; if (g === 'drop') c.town.startDrop(); else c.town.startBlocks(); this.stack = []; this.nav.restart(g); this.renderLayer(); this.placeHud(); this.saveNow(); this.play(); break }
-      case 'power': if (c.town.power(v as 'drop' | 'blocks')) { if (v === 'drop') this.nav.shaken(); else { this.sound.merge(); this.nav.blocksChanged() } this.placeHud(); this.saveNow() } break
+      case 'lot': this.sound.tap(); this.note(''); this.panels.lot = v as LotId; this.stack = this.stack.filter((x) => x !== 'board'); if (this.screen === 'town') this.open('lot'); else void this.go('town').then(() => this.open('lot')); break
+      case 'build': c.town.build(v as LotId); break
+      case 'extra': c.town.fillExtra(); break
+      case 'claim': c.town.claim(); this.host.save(); this.renderLayer(); break
+      case 'gift': this.places.gift = v; this.sound.tap(); this.placeHud(); break
+      case 'send': c.town.answer(v); break
+      case 'prepare': { const need = Object.keys(recipe(v).inputs).find((k) => c.have(k) < recipe(v).inputs[k] && c.seedOpen(k)); if (need) this.seedId = need; this.drawer = 'seed'; void this.go('shop'); break }
+      case 'replied': this.sound.tap(); void this.go('town'); break
+      case 'offer': this.panels.offer = v; this.sound.tap(); this.renderLayer(); break
+      case 'celebrate': void this.celebrate(v); break
+      case 'season': void this.turnSeason(); break
+      case 'round': { const g = v as 'drop' | 'blocks'; if (g === 'drop') c.town.startDrop(); else c.town.startBlocks(); this.stack = []; this.host.restart(g); this.renderLayer(); this.placeHud(); this.host.save(); this.play(); break }
+      case 'power': if (c.town.power(v as 'drop' | 'blocks')) { if (v === 'drop') this.host.shaken(); else { this.sound.merge(); this.host.blocksChanged() } this.placeHud(); this.host.save() } else if (v === 'drop' && s.town.runs.drop?.shaken) this.toast(t('drop.once')); break
+      // the day
       case 'night': void this.goodnight(); break
+      case 'skip': this.nightDone?.(); break
       case 'start': this.sound.tap(); c.openShop(); break
       case 'tip': c.takeTip(); break
       case 'dew': this.spend(v as 'sprinkler' | 'tip' | 'basket'); break
-      case 'basket': c.claimBasket(this.basket!, false); this.basket = null; this.sound.fanfare(); this.close(); break
-      case 'toggle': { const k = v as 'reducedMotion' | 'highContrast'; s.settings[k] = !s.settings[k]; document.documentElement.classList.toggle('calm', s.settings.reducedMotion); this.scene.syncAll(); this.sound.tap(); this.renderLayer(); break }
-      case 'lang': s.settings.locale = v as 'en' | 'zh'; setLocale(s.settings.locale); this.scene.syncAll(); this.refreshText(); break
+      case 'basket': { const b = this.panels.basket; this.panels.basket = null; if (b) c.claimBasket(b, false); this.sound.fanfare(); this.close(); break }
+      // settings
+      case 'toggle': { const k = v as 'reducedMotion' | 'highContrast'; c.settings[k] = !c.settings[k]; this.host.motion(c.settings.reducedMotion); this.scene.syncAll(); this.sound.tap(); this.renderLayer(); break }
+      case 'lang': c.settings.locale = v as 'en' | 'zh'; setLocale(c.settings.locale); this.scene.syncAll(); this.refreshText(); break
       case 'ask': this.sound.tap(); this.open(v as Overlay); break
-      case 'reset': this.wipe(); break
-      case 'restart': this.sound.tap(); c.restartDay(); this.saveNow(); break
+      case 'reset': this.host.wipe(); break
+      case 'restart': this.sound.tap(); c.restartDay(); break
     }
   }
+  private pulse(sel: string) { const c = this.el.querySelector<HTMLElement>(sel); if (!c) return; c.classList.remove('pulse'); void c.offsetWidth; c.classList.add('pulse') }
   private shake(x: string | HTMLElement) { const b = typeof x === 'string' ? this.hud.querySelector<HTMLElement>(x) : x; if (!b) return; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake') }
-  private floatCost(n: number) { const d = document.createElement('div'); d.className = 'combo cost'; d.innerHTML = `−${n}${icon('ui_coin', 30)}`; d.style.left = AGAIN_X + 'px'; d.style.top = SEED_Y - 80 + 'px'; this.el.insertBefore(d, this.pop); setTimeout(() => d.remove(), 1100) }
   /** Every dewdrop button: spend when possible, otherwise explain where dewdrops come from. */
   private spend(spot: 'sprinkler' | 'tip' | 'basket') {
-    const c = this.core, need = { sprinkler: BAL.sprinklerDew, tip: BAL.tipDew, basket: BAL.basketTripleDew }[spot]
-    if (c.s.dew < need) { this.sound.no(); this.dewNeed = need; this.open('dew'); return }
+    const c = this.core, need = { sprinkler: BAL.sprinklerDew, tip: BAL.tipDew, basket: BAL.basketTripleDew }[spot], b = this.panels.basket
+    if (c.s.dew < need) { this.needDew(need); return }
     if (spot === 'sprinkler') c.useSprinkler()
     if (spot === 'tip') c.doubleTip()
-    if (spot === 'basket' && this.basket && c.claimBasket(this.basket, true)) { this.basket = null; this.sound.fanfare(); this.close() }
+    if (spot === 'basket' && b) { this.panels.basket = null; if (c.claimBasket(b, true)) { this.sound.fanfare(); this.close() } else this.panels.basket = b }
     this.renderHud(); this.renderLayer()
   }
+  private wait(ms: number) { return new Promise<void>((ok) => { const id = setTimeout(done, ms); const self = this; function done() { clearTimeout(id); self.nightDone = null; ok() } this.nightDone = done }) }
+  /** The rules settle the feast first; the evening in town is only the picture of it. */
+  private async celebrate(gift: string) {
+    if (!this.core.town.celebrate(gift)) return
+    const f = this.panels.feast!; this.stack = []; this.party = true; this.renderAll(); this.play(); this.host.party(f.season); this.sound.play('night'); this.sound.fanfare(); this.platform.happytime()
+    await this.wait(this.core.settings.reducedMotion ? 2500 : 7000); this.party = false; this.placeHud(); this.open('feast')
+  }
   private async turnSeason() {
-    if (!this.core.town.finished || this.moving) return
-    this.stack = []; this.moving = true; this.renderLayer(); const fade = this.el.querySelector<HTMLElement>('.fade')!; fade.hidden = false; void fade.offsetWidth; fade.classList.add('on')
-    try { await Promise.all([new Promise((r) => setTimeout(r, 420)), this.nav.season(this.core.s.town.season + 1)]); this.core.town.nextSeason(); this.nav.refresh(); this.sound.fanfare(); this.saveNow() } catch { this.toast(t('toast.load')) }
-    this.moving = false; this.placeHud(); fade.classList.remove('on'); setTimeout(() => (fade.hidden = true), 300)
+    if (this.moving) return
+    this.moving = true; this.veil(true)
+    try { await Promise.all([new Promise((r) => setTimeout(r, 320)), this.host.loadSeason(this.core.s.town.season)]) } catch { this.toast(t('toast.load')); this.moving = false; this.veil(false); return }
+    this.stack = []; this.panels.feast = null; this.host.seasonChanged(); this.moving = false; this.renderAll(); this.host.save(); this.play(); this.veil(false)
   }
   private async goodnight() {
-    this.busy = true; this.stack = ['night']; this.renderLayer(); this.scene.setTone('night')
-    if (this.platform.adsAvailable && this.core.s.day >= 3) { await this.platform.requestAd('midgame', () => this.sound.setAdMute(true)); this.sound.setAdMute(false) }
-    await new Promise((r) => setTimeout(r, 2600)); this.busy = false; this.core.nextDay()
+    if (this.panels.stories.length) { this.sleepy = true; this.open('story'); return }
+    this.sleepy = false
+    this.busy = true; this.stack = ['night']; this.renderLayer(); this.scene.setTone('night'); this.host.save()
+    await this.wait(3000); this.busy = false; this.core.nextDay()
   }
 
-  // ---- rendering ----
-  private put(key: string, host: HTMLElement, html: string) { if (this.keys[key] === html) return false; this.keys[key] = html; host.innerHTML = html; return true }
+  // ---- drawing ----
+  private put(key: string, host: HTMLElement, html: string) { if (this.keys[key] === html) return false; this.keys[key] = html; const f = document.activeElement as HTMLElement | null, sel = f && host.contains(f) && f.dataset.a ? `[data-a="${f.dataset.a}"][data-v="${f.dataset.v ?? ''}"]` : ''; host.innerHTML = html; if (sel) host.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }); return true }
   renderHud() {
+    if (this.held && this.hud.contains(this.held.el)) { this.late = true; return }
     const c = this.core, s = c.s
-    if (!this.hud.children.length || !this.keys.frame) { this.keys.frame = '1'; this.hud.innerHTML = '<div class="hud" style="left:14px"></div><div class="hud" style="left:50%;transform:translateX(-50%)"></div><div class="hud" style="right:8px;gap:0;top:0"></div><div class="tray"></div><div class="chips"></div><div class="streak"></div>' }
-    const [res, day, btn, tray, chips] = [...this.hud.children] as HTMLElement[]
-    const shown = this.shown, now = { coins: s.coins, hearts: s.hearts, dew: s.dew }
-    if (now.coins !== shown.coins || now.hearts !== shown.hearts || now.dew !== shown.dew) {
-      const pill = (k: 'coins' | 'hearts' | 'dew', ic: string, tag = 'div', x = '') => `<${tag} ${x} class="pill ${shown[k] >= 0 && now[k] > shown[k] ? 'bump' : ''}" aria-label="${k === 'dew' ? t('dew.how') : k}">${icon(ic, 40)}<span>${num(now[k])}</span></${tag}>`
-      this.put('res', res, pill('coins', 'ui_coin') + pill('hearts', 'ui_heart') + pill('dew', 'ui_dew', 'button', `data-a="dewhelp" title="${t('dew.how')}"`)); this.shown = now
-    }
+    if (!this.keys.frame) { this.keys.frame = '1'; this.hud.innerHTML = '<div class="hud left"></div><div class="hud mid"></div><div class="hud right"></div><div class="tools"></div><div class="tabs2"></div><div class="drawer"></div><div class="send"></div><div class="streak"></div><div class="save"></div>' }
+    const [res, day, btn, tools, tabs, drawer, send, , save] = [...this.hud.children] as HTMLElement[]
+    const now: Record<string, number> = { coin: s.coins, petal: s.town.petals, dew: s.dew }
+    const pill = (k: string, tg = 'div', x = '') => `<${tg} ${x} class="pill ${this.shown[k] !== undefined && now[k] > this.shown[k] ? 'bump' : ''}">${icon('ui_' + k, 38)}<span>${num(now[k])}</span></${tg}>`
+    if (!this.keys.res || Object.keys(now).some((k) => now[k] !== this.shown[k])) { this.put('res', res, pill('coin', 'div', `aria-label="${t('coins')} ${s.coins}"`) + (s.town.open ? pill('petal', 'div', `aria-label="${t('petals')} ${s.town.petals}"`) : '') + pill('dew', 'button', `data-a="dewhelp" data-v="" aria-label="${t('dew.how')}"`)); this.shown = now }
     this.put('day', day, `<div class="pill day"><span>${t('day', { n: s.day })}</span>${s.phase === 'SERVICE' ? `<span class="dots" aria-label="${s.ordersDone}/${c.total}">${Array.from({ length: c.total }, (_, i) => `<i class="${i < s.ordersDone ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>`)
-    this.put('btn', btn, (s.town.open ? `<button class="top" data-a="go" data-v="town" aria-label="${t('town')}" title="${t('town')}">${icon('ui_map', 42)}<span>${t('town')}</span>${c.town.waiting ? '<i class="dot"></i>' : ''}</button>` : '') + (['codex', 'decor', 'settings'] as const).map((k) => `<button class="top" data-a="open" data-v="${k}" aria-label="${t(k)}" title="${t(k)}">${icon({ codex: 'ui_book', decor: 'ui_decor', settings: 'ui_gear' }[k], 42)}<span>${t(k)}</span></button>`).join(''))
-    if (!c.crops.some((x) => x.id === this.seedId)) this.seedId = 'daisy'
-    this.put('tray', tray, CROPS.map((x) => x.unlockDay <= s.day ? `<button class="card ${this.seedId === x.id ? 'on' : ''} ${s.coins < x.seed ? 'poor' : ''}" data-a="seed" data-v="${x.id}" aria-label="${t('crop.' + x.id)}, ${t('codex.seed', { n: x.seed })}" title="${t('crop.' + x.id)}">${icon('item_' + x.id, 54)}<i class="count">${s.inventory[x.id] ?? 0}</i><b>${icon('ui_coin', 22)}${x.seed}</b></button>` : `<div class="card locked" title="${t('day', { n: x.unlockDay })}">${icon('ui_lock', 40)}</div>`).join('') + `<button class="card again" data-a="again" aria-label="${t('replant')}" title="${t('replant')}">${icon('ui_again', 56)}</button>`)
-    const order = [...RECIPES].sort((a, b) => (a.station === b.station ? a.unlockDay - b.unlockDay : a.station === 'bench' ? -1 : 1))
-    this.put('chips', chips, order.map((r) => r.unlockDay <= s.day ? `<button class="chip ${r.station} ${c.canCraft(r) ? '' : 'dim'}" data-a="craft" data-v="${r.id}" aria-label="${productName(r.id)}" title="${productName(r.id)}">${icon(`prod_${r.id}_1`, Object.keys(r.inputs).length > 1 ? 46 : 60, 'prod')}<span class="need">${Object.entries(r.inputs).map(([k, n]) => { const have = s.inventory[k] ?? 0; return `<span class="${have < n ? 'miss' : ''}">${icon('item_' + k, 22)}${Math.min(have, n)}/${n}</span>` }).join('')}</span></button>` : `<div class="chip locked" title="${t('day', { n: r.unlockDay })}">${icon('ui_lock', 34)}</div>`).join(''))
+    this.put('btn', btn, (s.town.open ? topButton('go', 'town', 'ui_map', t('town'), c.town.waiting) + topButton('open', 'board', 'ui_check', t('tasks'), c.town.claimable) : '') + topButton('open', 'codex', 'ui_book', t('codex')) + topButton('open', 'decor', 'ui_decor', t('decor')) + topButton('open', 'settings', 'ui_gear', t('settings')))
+    const tool = (a: string, ic: string, name: string, on = false, extra = '') => `<button class="tool ${on ? 'on' : ''}" data-a="${a}" data-v="" ${a === 'water' ? `aria-pressed="${on}"` : ''}>${icon(ic, 46)}<span>${name}</span>${extra}</button>`
+    this.put('tools', tools, tool('harvest', 'ui_basket', t('tool.harvest')) + tool('water', 'prop_can', t('tool.water'), this.watering, `<i class="tiny">${icon('ui_dew', 20)}${BAL.ripenDew}</i>`) + tool('again', 'ui_again', t('replant')))
+    if (!c.seedOpen(this.seedId)) this.seedId = 'daisy'
+    const want = this.wanted(), can = c.recipes.some((r) => want.includes(r.id) && c.canCraft(r))
+    this.put('tabs', tabs, (['seed', 'recipe'] as const).map((d) => `<button class="${this.drawer === d ? 'on' : ''}" data-a="drawer" data-v="${d}" aria-pressed="${this.drawer === d}">${icon(d === 'seed' ? 'item_daisy' : 'prod_spring_posy_1', 30)}${t('drawer.' + d)}${d === 'recipe' && can && this.drawer !== d ? '<i class="dot"></i>' : ''}</button>`).join(''))
+    const old = drawer.querySelector('.cards')?.scrollLeft ?? 0, was = this.keys.which
+    const locked = (x: { unlockDay: number }) => `<div class="card locked">${icon('ui_lock', 34)}<span>${t('codex.day', { n: x.unlockDay })}</span></div>`
+    const seeds = () => CROPS.filter((x) => x.season === undefined || c.seedOpen(x.id)).map((x) => c.seedOpen(x.id) ? `<button class="card ${this.seedId === x.id ? 'on' : ''} ${s.coins < c.seedPrice(x.id) ? 'poor' : ''}" data-a="seed" data-v="${x.id}" aria-label="${t('crop.' + x.id)}, ${t('codex.seed', { n: c.seedPrice(x.id) })}, ${c.have(x.id)}">${icon('item_' + x.id, 52)}<i class="count">${c.have(x.id)}</i><b>${icon('ui_coin', 22)}${c.seedPrice(x.id)}</b></button>` : x.unlockDay > s.day ? locked(x) : `<div class="card locked">${icon('item_' + x.id, 44, 'dark')}</div>`).join('')
+    const crafts = () => { const l = RECIPES.filter((r) => c.recipeOpen(r) && c.stations.includes(r.station)), next = RECIPES.find((r) => r.season === undefined && !l.includes(r) && r.unlockDay > s.day); return l.map((r) => `<button class="card recipe ${c.canCraft(r) ? '' : 'dim'} ${want.includes(r.id) ? 'want' : ''}" data-a="craft" data-v="${r.id}" aria-label="${productName(r.id)}">${icon(`prod_${r.id}_1`, 56)}<span class="needs n${Object.keys(r.inputs).length}">${needs(c, r.id, 22)}</span></button>`).join('') + (next ? locked(next) : '') }
+    if (this.put('drawer', drawer, `<div class="cards hit">${this.drawer === 'seed' ? seeds() : crafts()}</div>`)) { const el = drawer.querySelector('.cards')!; if (was === this.drawer) el.scrollLeft = old; this.keys.which = this.drawer; const more = el.scrollWidth > el.clientWidth + 8; drawer.classList.toggle('more', more); if (more) drawer.insertAdjacentHTML('beforeend', `<button class="slide l" data-a="slide" data-v="-1" aria-label="‹">‹</button><button class="slide r" data-a="slide" data-v="1" aria-label="›">›</button>`) }
+    const ready = s.phase === 'SERVICE' && s.orders.some((o, i) => o && c.matches(i).length)
+    this.put('send', send, `<button class="btn deliver ${ready ? 'ready' : ''}" data-a="deliver" data-v="">${icon('ui_basket', 50)}<span>${t('deliver')}</span></button>`)
+    this.put('save', save, this.saveState === 'failed' ? `<button class="pill warn" data-a="retry" data-v="">${t('save.failed')}</button>` : this.saveState === 'practice' ? `<div class="pill warn">${t('save.practice')}</div>` : '')
   }
   private renderPop() {
-    const c = this.core, s = c.s
-    let h = ''
-    if (this.sellSlot !== null && s.shelf[this.sellSlot]) { const p = s.shelf[this.sellSlot]!; h = `<button class="sell" data-a="sell" style="left:${slotX(this.sellSlot)}px;top:${slotY(this.sellSlot) - 38}px">${t('sell')} ${icon('ui_coin', 30)}${Math.floor(basePrice(p.recipe, p.tier) * BAL.quickSellMultiplier)}</button>` }
+    const c = this.core, s = c.s, k = this.card; let h = ''
     if (this.lock) {
-      const u = c.plotUpgrade, cost = (n: number) => icon('ui_coin', 28) + num(n)
-      const [x, y, k, v] = this.lock === 'shelf' ? [slotX(5) + 44, slotY(4) - 30, 'lock.shelf', { n: '' }] as const : [Math.max(170, plotX(this.lock.plot)), plotY(this.lock.plot) - 40, u && this.lock.plot < u.to ? 'lock.expand' : 'lock.first', { n: '', a: u?.to ?? 0 }] as const
-      h += `<button class="sell lock" data-a="lock" style="left:${x}px;top:${y}px">${icon('ui_lock', 32)}${t(k, v)}${cost(this.lock === 'shelf' ? BAL.shelfUpgrade : u?.price ?? 0)}<b>›</b></button>`
+      const u = this.lock === 'shelf' ? c.shelfUpgrade : c.plotUpgrade, [x, y] = this.lock === 'shelf' ? [1068, 190] : [Math.max(190, plotX(this.lock.plot)), plotY(this.lock.plot) - 36]
+      if (u) h += `<button class="sell lock" data-a="lock" data-v="" style="left:${x}px;top:${y}px">${icon('ui_lock', 30)}${t(this.lock === 'shelf' ? 'lock.shelf' : 'lock.expand', { n: u.to })}${icon('ui_coin', 26)}${num(u.price)} ›</button>`
     }
-    if (this.pick !== null && s.orders[this.pick]) {
-      const seen = new Set<string>(), opts = s.shelf.flatMap((p, i) => { const k = p && p.recipe + p.tier; if (!p || seen.has(k!)) return []; seen.add(k!); return `<button data-a="give" data-v="${i}" aria-label="${productName(p.recipe, p.tier)}, ${recipe(p.recipe).moods.map((m) => t('mood.' + m)).join(', ')}">${icon(`prod_${p.recipe}_${p.tier}`, 74)}<span class="moods">${recipe(p.recipe).moods.map((m) => icon('mood_' + m, 42)).join('')}</span></button>` })
-      const w = Math.max(520, Math.min(4, opts.length) * 122 + 40), x = Math.min(1268 - w / 2, custX(this.pick))
-      h += `<div class="pick" style="left:${x}px;width:${w}px"><div class="row sp"><span>${t('pick.title')}</span><button class="mini" data-a="book">${icon('ui_book', 34)}${t('pick.book')}</button></div><div class="opts">${opts.join('')}</div></div>`
-    }
+    if (k?.kind === 'shelf' && s.shelf[k.i]) { const p = s.shelf[k.i]!; h += `<div class="sell" style="left:${Math.min(1130, slotX(k.i))}px;top:${slotY(k.i) - 34}px"><span>${productName(p.recipe, p.tier)}</span>${p.tier === 2 ? `<button class="mini" data-a="split" data-v="">${icon('ui_merge', 26)}${t('split')}</button>` : ''}<button class="mini" data-a="sell" data-v="">${p.bound ? t('discard') : `${t('sell')} ${icon('ui_coin', 24)}${sellPrice(p.recipe, p.tier)}`}</button></div>` }
+    if (k?.kind === 'station') { const jobs = s.jobs[k.st!], x = stationX[k.st!]
+      h += `<div class="sell queue" style="left:${x}px;top:${jobPos(k.st!).y - 36}px">${jobs.map((j, i) => { const st = c.jobState(j); return `<span>${icon(`prod_${j.recipe}_1`, 44)}<em>${t('job.' + st)}</em>${st === 'queued' ? `<button class="mini" data-a="cancel" data-v="${i}" aria-label="${t('cancel')}">×</button>` : ''}</span>` }).join('')}</div>` }
+    if (k?.kind === 'guest' && s.orders[k.i]) h += this.guestCard(k.i, !!k.hint)
     this.pop.innerHTML = h
   }
-  private pays(spot: string, dew: number, done: boolean, text = t('pay.dew', { n: dew })) {
-    if (done) return `<span class="tag">${icon('ui_check', 36)}${t(spot === 'tip' ? 'tip.doubled' : 'pay.done')}</span>`
-    return `<button class="btn b ${spot === 'tip' ? 'sm' : ''} ${this.core.s.dew < dew ? 'short' : ''}" data-a="dew" data-v="${spot}">${icon('ui_dew', 32)}${text}</button>`
+  private guestCard(i: number, hint: boolean) {
+    const c = this.core, s = c.s, o = s.orders[i]!, ok = c.matches(i), x = Math.min(custX(i), 1000)
+    const give = (list: number[]) => `<div class="opts">${list.map((k) => { const p = s.shelf[k]!; return `<button data-a="give" data-v="${k}" aria-label="${productName(p.recipe, p.tier)}">${icon(`prod_${p.recipe}_${p.tier}`, 64)}<span>${productName(p.recipe, p.tier)}</span></button>` }).join('')}</div>`
+    const make = (id: string) => { const r = recipe(id), can = c.canCraft(r), short = Object.keys(r.inputs).find((k) => c.have(k) < r.inputs[k] && c.seedOpen(k)); return `<div class="make">${icon(`prod_${id}_1`, 54)}<div><b>${productName(id)}</b><span class="needs">${needs(c, id, 26)}</span></div>${can ? `<button class="btn sm" data-a="craft" data-v="${id}">${t('make')}</button>` : short ? `<button class="btn sm g" data-a="plantfor" data-v="${short}">${icon('item_' + short, 30)}${t('grow')}</button>` : ''}</div>` }
+    let body = ''
+    if (o.kind === 'mood') {
+      const seen = new Set<string>(), all = s.shelf.flatMap((p, k) => (p && !seen.has(p.recipe + p.tier) && seen.add(p.recipe + p.tier) ? [k] : []))
+      body = `<p>“${t(`line.${o.mood}.${o.line ?? 0}`)}”</p>${all.length ? give(all) : `<p class="small">${t('guest.none')}</p>`}${hint ? `<div class="box y"><b>${t('mood.' + o.mood)}</b><p class="small">${t('hint.' + o.mood)}</p>${giving(o.mood!).filter((r) => c.recipes.includes(r)).map((r) => make(r.id)).join('')}</div>` : `<button class="mini" data-a="hint" data-v="">${icon('ui_book', 28)}${t('guest.hint')}</button>`}`
+    } else {
+      const step = c.missingStep(o), wants = [...new Set(c.wants(o).map((p) => p.recipe))]
+      body = `<p>“${t('ask.' + o.kind, { x: this.wantText(o) })}”</p>` + (ok.length ? give(ok) : step === 'making' ? `<p class="small">${t('toast.making')}</p>` : step === 'full' ? `<p class="small">${t('toast.shelf')}</p>` : wants.map(make).join(''))
+    }
+    return `<div class="pick" style="left:${x}px"><div class="row sp"><b>${t('cust.' + o.customer)}${o.wish ? icon('ui_star', 28) : ''}</b><button class="mini" data-a="unpop" data-v="" aria-label="${t('close')}">×</button></div>${body}${c.canSwap(i) ? `<button class="mini" data-a="swap" data-v="">${icon('ui_swap', 28)}${t('guest.swap')}</button>` : ''}</div>`
   }
   renderLayer() {
-    const top = this.stack.at(-1)
-    // In town only the guests wait: crops and crafts keep going while the player is out.
-    this.core.setPaused(this.screen !== 'shop' || this.stack.some((o) => PAUSES.includes(o)), this.screen !== 'shop')
-    this.el.classList.toggle('calm', this.core.s.settings.reducedMotion)
-    this.el.classList.toggle('asleep', top === 'night')
+    const top = this.stack.at(-1), p = this.panels
+    this.el.classList.toggle('calm', this.core.settings.reducedMotion); this.el.classList.toggle('asleep', top === 'night')
     if (!top) { this.keys.layer = ''; this.layer.innerHTML = ''; return }
-    const old = this.layer.querySelector('.scroll')?.scrollTop ?? 0, same = this.keys.layer === top
-    const html = { codex: () => this.codex(), decor: () => this.decorPanel(), settings: () => this.settings(), closing: () => this.closing(), morning: () => this.morning(), story: () => this.story(), basket: () => this.basketPanel(), dew: () => this.dewPanel(), sureReset: () => this.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => this.sure('sure.day', t('set.dayDesc'), 'restart', 'sure.dayYes'), lot: () => this.frame('', this.places.lotPanel(), true, '#B5C9B2'), board: () => this.frame('', this.places.board(), true, '#CFC3E6'), festival: () => this.frame('', this.places.festival(), false, '#F6B8C1'), over: () => this.frame('sm', this.places.over(this.screen as 'drop' | 'blocks'), false, '#FCE8A6'), sureRun: () => this.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => `<div class="night">${icon('ui_moon', 110)}</div>` }[top]()
+    const old = this.layer.querySelector('.scroll')?.scrollTop ?? 0, same = this.keys.layer === top, game = this.screen as 'drop' | 'blocks'
+    const html = { codex: () => p.codex(), decor: () => p.decor(), settings: () => p.settings(this.core.canRestart && this.screen === 'shop'), closing: () => p.closing(), morning: () => p.morning(), story: () => p.story(), intro: () => p.intro(), basket: () => p.basketPanel(), dew: () => p.dewPanel(), sureReset: () => p.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => p.sure('sure.day', t('sure.dayDesc'), 'restart', 'sure.dayYes'), lot: () => p.lotPanel(), board: () => p.board(), festival: () => p.festival(), feast: () => p.feastPanel(), over: () => p.over(game), rules: () => p.rules(game), sureRun: () => p.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => p.night(), merge: () => p.merge(this.pair?.[0] ?? 0) }[top]()
+    const f = same ? (document.activeElement as HTMLElement | null) : null, sel = f && this.layer.contains(f) && f.dataset.a ? `[data-a="${f.dataset.a}"][data-v="${f.dataset.v ?? ''}"]` : ''
     this.layer.innerHTML = html; this.keys.layer = top
-    if (same) { const p = this.layer.querySelector<HTMLElement>('.panel'); if (p) p.style.animation = 'none'; const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = old }
-  }
-  private frame(cls: string, body: string, x = true, color = '') { return `<div class="veil ${x ? '' : 'soft'}"><div class="panel ${cls}" role="dialog" style="${color ? '--c1:' + color : ''}">${x ? `<button class="x" data-a="close" aria-label="${t('close')}">×</button>` : ''}${body}</div></div>` }
-  private closing() {
-    const c = this.core, s = c.s, st = s.stats, tm = c.tomorrow(), fest = s.day + 1 === BAL.festivalDay, dew = st.dew, dewSum = dew.close + dew.orders + dew.friend + dew.swipe
-    // Everyone who came today, friends first. These add up to the day's hearts.
-    const regular = CUSTOMERS.filter((x) => x.regular), came = [...regular.map((x) => x.id), ...Object.keys(st.guests).filter((id) => !regular.some((x) => x.id === id))]
-    const guests = came.map((id) => {
-      const fr = regular.some((x) => x.id === id), f = s.friendship[id] ?? 0, next = BAL.friendshipSteps.find((n) => n > f) ?? 30, n = st.guests[id] ?? 0
-      return `<div class="guest ${n ? '' : 'away'}">${id === 'other' ? icon('ui_heart', 40) : icon(`cust_${id}_${n ? 'happy' : 'idle'}`, 50)}<div><span class="nm">${t('cust.' + id)}</span>${fr ? `<div class="bar"><i style="width:${Math.min(100, (f / next) * 100)}%"></i></div>` : ''}</div><b>${n ? '+' + n : '–'}</b></div>` }).join('')
-    const stat = (k: string, v: string, cls = '') => `<div class="stat ${cls}"><span>${t(k)}</span><b>${v}</b></div>`
-    const coin = (n: number, sign = '') => icon('ui_coin', 26) + sign + num(n)
-    return this.frame('close', `<div class="row sp"><div><h2>${t('closing.title')}</h2><p>${t('closing.sub', { n: s.day })}</p></div><div class="row">${s.town.open ? `<button class="btn b" data-a="go" data-v="town">${icon('ui_map', 40)}${t('closing.town')}</button>` : ''}<button class="btn g" data-a="open" data-v="decor">${icon('ui_decor', 40)}${t('decor')}</button></div></div>
-    <div class="cols"><div class="box">${stat('closing.income', coin(st.income))}${st.tips ? stat('closing.tips', coin(st.tips), 'sub') : ''}${st.rawSold ? stat('closing.raw', coin(st.rawSold), 'sub') : ''}${stat('closing.seeds', coin(st.seeds, st.seeds ? '−' : ''))}${s.day >= BAL.moodOrderFromDay ? stat('closing.mood', String(st.moodRight)) : st.bestCombo > 1 ? stat('closing.combo', '×' + st.bestCombo) : ''}</div>
-    <div class="box l">${stat('closing.guests', icon('ui_heart', 26) + '+' + st.hearts)}<div class="guests">${guests}</div></div>
-    <div class="box s"><div class="row">${icon('ui_basket', 50)}<div><b>${t('tip.title')}</b><p>${t('tip.desc', { n: num(c.tipAmount * (st.tipDoubled ? 2 : 1)) })}</p></div></div><div class="row wrap" style="margin-top:8px;gap:10px">${st.tipTaken ? (st.tipDoubled ? '' : `<span class="tag">${icon('ui_check', 32)}${t('tip.got')}</span>`) : `<button class="btn sm" data-a="tip">${icon('ui_coin', 28)}${t('tip.take')}</button>`}${this.pays('tip', BAL.tipDew, st.tipDoubled, t('tip.double', { n: BAL.tipDew }))}</div></div>
-    <div class="box v">${stat('dew.title', icon('ui_dew', 28) + '+' + dewSum)}${(['close', 'orders', 'friend', 'swipe'] as const).filter((k) => dew[k]).map((k) => stat('dew.' + k, '+' + dew[k], 'sub')).join('')}${stat('closing.petals', icon('ui_petal', 28) + '+' + c.town.dayPetals)}</div></div>
-    <div class="row sp"><div class="box y row next">${tm.crop ? icon(`crop_${tm.crop.id}_ripe`, 58, 'dark') : tm.recipe ? icon(`prod_${tm.recipe.id}_1`, 58, 'dark') : fest ? icon('mood_blessing', 54) : icon(`cust_${CUSTOMERS[s.day % 3].id}_idle`, 58)}<div><b>${t('closing.tomorrow')}</b><p>${fest ? t('closing.festival') : tm.crop || tm.recipe ? t('closing.new') : t('closing.friend', { who: t('cust.' + CUSTOMERS[s.day % 3].id) })}</p></div></div><button class="btn" data-a="night">${icon('ui_moon', 38)}${t('next')}</button></div>`, false, '#F6A98F')
-  }
-  private dewPanel() {
-    const li = (ic: string, x: string) => `<div class="row" style="min-height:52px">${icon(ic, 42)}<span>${x}</span></div>`, f = BAL.friendshipSteps, have = this.core.s.dew
-    return this.frame('sm', `<div class="row">${icon('ui_dew', 60)}<div><h2>${t('dew.how')}</h2><p>${this.dewNeed ? t('dew.need', { n: this.dewNeed, m: have }) : t('dew.have', { n: have })}</p></div></div>
-    <div class="box v" style="margin:16px 0">${li('ui_moon', t('dew.how.close', { n: BAL.dewClose }))}${li('ui_check', t('dew.how.orders', { n: BAL.dewAllOrders }))}${li('ui_heart', t('dew.how.friend', { a: f[0], b: f[1], c: f[2], n: BAL.dewFriend }))}${li('item_daisy', t('dew.how.swipe', { a: BAL.comboForDew, n: BAL.dewPerDay }))}${li('ui_basket', t('dew.how.away', { n: BAL.basketHours }))}${this.core.s.town.season || this.core.s.town.visited ? li('ui_map', t('dew.how.fest', { n: TOWN.festivalDew })) : ''}</div>
-    <div class="row" style="justify-content:center"><button class="btn" data-a="close">${t('close')}</button></div>`, true, '#CFC3E6')
-  }
-  private sure(title: string, desc: string, act: string, yes: string, v = '') { return this.frame('sm', `<h2>${t(title)}</h2><p style="margin:16px 0 24px">${desc}</p><div class="row" style="justify-content:center"><button class="btn g" data-a="close">${t('sure.no')}</button><button class="btn" data-a="${act}" data-v="${v}">${t(yes)}</button></div>`, true, '#F6A98F') }
-  private morning() {
-    const c = this.core, s = c.s, crops = CROPS.filter((x) => x.unlockDay === s.day), recs = RECIPES.filter((x) => x.unlockDay === s.day)
-    const wish = s.day >= BAL.moodOrderFromDay && s.wishDate !== new Date(this.scene.now).toLocaleDateString('en-CA').replace(/-0?/g, '-')
-    const note = s.day === BAL.festivalDay ? t('morning.festival') : s.day === BAL.bigOrderFromDay ? t('morning.big') : s.day === BAL.moodOrderFromDay ? t('morning.mood') : s.day === BAL.mergeFromDay ? t('morning.merge') : c.featured ? t('morning.featured', { m: t('mood.' + c.featured) }) : ''
-    const noteIcon = s.day === BAL.bigOrderFromDay ? 'ui_basket' : s.day === BAL.mergeFromDay ? 'ui_merge' : c.featured ? 'mood_' + c.featured : s.day === BAL.moodOrderFromDay ? 'mood_love' : 'fx_petal'
-    const fresh = [...crops.map((x) => ({ i: 'item_' + x.id, n: t('crop.' + x.id) })), ...recs.map((x) => ({ i: `prod_${x.id}_1`, n: productName(x.id) }))]
-    return this.frame('sm', `<div class="row">${icon('ui_sun', 66)}<div><h2>${t('morning.title')}</h2><p>${t('day', { n: s.day })}</p></div></div>
-    ${fresh.length ? `<div class="box" style="margin-top:16px"><b>${t('morning.new')}</b><div class="row" style="margin-top:8px;gap:28px">${fresh.map((f) => `<div class="row" style="gap:10px">${icon(f.i, 78)}<span>${f.n}</span></div>`).join('')}</div></div>` : ''}
-    ${note ? `<div class="box l row" style="margin-top:14px">${icon(noteIcon, 54)}<p>${note}</p></div>` : !fresh.length ? `<div class="box l" style="margin-top:14px"><p>${t('morning.none', { n: c.total })}</p></div>` : ''}
-    ${wish ? `<div class="box y row" style="margin-top:14px">${icon('ui_star', 50)}<div><b>${t('morning.wish')}</b><p>${t('morning.wishDesc')}</p></div></div>` : ''}
-    <div class="box s" style="margin-top:14px"><div class="row">${icon('ui_sprinkler', 54)}<div><b>${t('sprinkler.title')}</b><p>${t('sprinkler.desc')}</p></div></div><div style="margin-top:8px">${this.pays('sprinkler', BAL.sprinklerDew, s.sprinkler)}</div></div>
-    <div class="row" style="justify-content:center;margin-top:18px"><button class="btn" data-a="start">${t('open')}</button></div>`, false, '#FAD2BC')
-  }
-  private story() { const x = this.stories[0]; return this.frame('', `<div class="say">${icon(`cust_${x.customer}_happy`, 230)}<div><h2>${t('cust.' + x.customer)}</h2><p style="margin:14px 0">${t(`story.${x.customer}.${x.step}`)}</p>${x.gift ? `<div class="box y row">${icon(x.gift, 92)}<b>${t('dec.' + x.gift)}</b></div>` : ''}</div></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-a="close">${t('ok')}</button></div>`, false, '#CFC3E6') }
-  private basketPanel() { const b = this.basket; if (!b) return ''; return this.frame('sm', `<div class="row">${icon('ui_basket', 110)}<div><h2>${t('basket.title')}</h2><p>${t('basket.desc')}</p><div class="row" style="margin-top:8px;font-size:30px">${icon('ui_dew', 40)}+${b.dew}${b.coins ? icon('ui_coin', 40) + '+' + num(b.coins) : ''}</div></div></div>${b.coins ? `<div class="box s" style="margin:16px 0"><b>${t('basket.triple')}</b><div style="margin-top:8px">${this.pays('basket', BAL.basketTripleDew, false)}</div></div>` : ''}<div class="row" style="justify-content:center;margin-top:14px"><button class="btn" data-a="basket">${t('basket.take')}</button></div>`, false) }
-  private tabs(k: 'codex' | 'decor', list: [string, string][]) { return `<div class="tabs">${list.map(([id, n]) => `<button class="${this.tab[k] === id ? 'on' : ''}" data-a="tab" data-v="${k}.${id}">${n}</button>`).join('')}</div>` }
-  private codex() {
-    const c = this.core, s = c.s, tab = this.tab.codex
-    let b = ''
-    if (tab === 'crops') b = `<div class="grid three">${CROPS.map((x) => { const k = s.codex.crops.includes(x.id); return `<div class="tile">${icon(`crop_${x.id}_ripe`, 112, k ? '' : 'dark')}<b>${k ? t('crop.' + x.id) : t('codex.day', { n: x.unlockDay })}</b><span class="tag">${icon('ui_coin', 26)}${t('codex.seed', { n: x.seed })}<span class="dim" style="margin-left:12px">${t('sec', { n: x.growSec })}</span></span><span class="dim small">${t('codex.sell', { n: x.sell })}</span></div>` }).join('')}</div>`
-    if (tab === 'gifts') b = `<div class="grid">${RECIPES.flatMap((r) => ([1, 2] as const).map((q) => { const k = s.codex.products.includes(`${r.id}:${q}`); return `<div class="tile">${icon(`prod_${r.id}_${q}`, 92, k ? '' : 'dark')}<b>${k ? productName(r.id, q) : t('codex.day', { n: q === 2 ? Math.max(r.unlockDay, BAL.mergeFromDay) : r.unlockDay })}</b><span class="moods">${r.unlockDay <= s.day ? r.moods.map((m) => icon('mood_' + m, 38)).join('') : ''}</span></div>` })).join('')}</div>`
-    if (tab === 'moods') b = `<div class="grid three">${MOODS.map((m) => { const rs = RECIPES.filter((r) => r.moods.includes(m)); return `<div class="tile">${icon('mood_' + m, 84)}<b>${t('mood.' + m)}</b><span class="small">${t('hint.' + m)}</span><span class="moods" style="gap:8px">${rs.map((r) => icon(`prod_${r.id}_1`, 60, r.unlockDay <= s.day ? '' : 'dark')).join('')}</span><span class="small dim">${rs.filter((r) => r.unlockDay <= s.day).map((r) => productName(r.id)).join(locale() === 'zh' ? '、' : ', ') || t('codex.day', { n: Math.min(...rs.map((r) => r.unlockDay)) })}</span></div>` }).join('')}</div>`
-    if (tab === 'friends') b = CUSTOMERS.filter((x) => x.regular).map((x) => { const f = s.friendship[x.id] ?? 0, st = c.friendshipStep(x.id); return `<div class="box" style="margin-bottom:12px"><div class="row">${icon(`cust_${x.id}_idle`, 120)}<div style="flex:1"><div class="row sp"><b style="font-size:27px">${t('cust.' + x.id)}</b><span class="tag">${icon('ui_heart', 28)}${f}</span></div><p>${t('bio.' + x.id)}</p>${[1, 2, 3].map((k) => `<p style="margin-top:6px">${k <= st ? `“${t(`story.${x.id}.${k}`)}”` : `<span class="dim tag">${icon('ui_lock', 26)}${t('codex.story', { n: k })}, ${t('codex.need', { n: BAL.friendshipSteps[k - 1] })}</span>`}</p>`).join('')}</div></div></div>` }).join('')
-    if (tab === 'stickers') b = `<p style="margin-bottom:14px">${t('codex.wish')}</p><div class="grid three">${MOODS.map((m) => { const n = s.stickers[m] ?? 0; return `<div class="tile"><span style="display:grid;place-items:center"><span style="grid-area:1/1">${icon('fx_sticker', 118)}</span><span style="grid-area:1/1">${icon('mood_' + m, 60, n ? '' : 'dark')}</span></span><b>${n ? '×' + n : '–'}</b></div>` }).join('')}</div>${s.town.open ? this.places.stampRow() : ''}`
-    return this.frame('wide', `<div class="row sp" style="margin-bottom:12px"><h2>${t('codex')}</h2><span>${t('codex.done', { n: Math.round(c.codexShare * 100) })}</span></div>${this.tabs('codex', ['crops', 'gifts', 'moods', 'friends', 'stickers'].map((k) => [k, t('tab.' + k)]))}<div class="scroll hit">${b}</div>`)
-  }
-  private decorPanel() {
-    const c = this.core, s = c.s, tab = this.tab.decor
-    const price = (n: number) => `<span class="tag">${icon('ui_coin', 28)}${num(n)}</span>`
-    let b = ''
-    if (tab === 'grow') {
-      const u = c.plotUpgrade, item = (ic: string, name: string, cost: number | null, v: string) => `<div class="box row sp" style="margin-bottom:12px"><div class="row">${icon(ic, 92)}<b>${name}</b></div>${cost === null ? `<span class="tag">${icon('ui_check', 36)}${t('grow.max')}</span>` : `<button class="btn" data-a="grow" data-v="${v}" ${s.coins < cost ? 'disabled' : ''}>${price(cost)}</button>`}</div>`
-      b = item('crop_peony_ripe', t('grow.plots', { n: u?.to ?? 12 }), u?.price ?? null, 'plots') + item('prod_strawberry_jam_1', t('grow.shelf'), s.shelfOpen < BAL.shelfSlots ? BAL.shelfUpgrade : null, 'shelf') + item('station_bench', t('grow.bench'), s.stations.bench < 2 ? BAL.stationUpgrades.bench : null, 'bench') + item('station_pot', t('grow.pot'), s.stations.pot < 2 ? BAL.stationUpgrades.pot : null, 'pot')
-    } else b = `<div class="grid ${tab === 'awning' || tab === 'lights' || tab === 'cloth' ? 'three' : ''}">${DECOR.filter((d) => d.slot === tab).map((d) => {
-      const own = s.decor.owned.includes(d.id), on = s.decor.equipped[d.slot as DecorSlot] === d.id, n = d.theme ? Object.values(s.decor.equipped).filter((x) => x && decorItem(x).theme === d.theme).length : 0
-      return `<div class="tile ${on ? 'on' : ''}"><div class="pv">${icon(d.id, tab === 'ground' ? 86 : tab === 'sign' ? 170 : 520, !own && d.gift ? 'dark' : '')}</div><b>${t('dec.' + d.id)}</b>${d.theme ? `<span class="dim">${t('decor.set', { t: t('theme.' + d.theme), n })}</span>` : ''}${on && tab !== 'ground' ? `<span class="tag">${icon('ui_check', 30)}${t('decor.used')}</span>` : own ? `<button class="btn g" data-a="decor" data-v="${d.id}">${on ? icon('ui_check', 30) + t('decor.used') : t('decor.use')}</button>` : d.gift ? `<span class="dim">${t('decor.gift', { who: t('cust.' + d.gift) })}</span>` : `<button class="btn" data-a="decor" data-v="${d.id}" ${s.coins < d.price ? 'disabled' : ''}>${price(d.price)}</button>`}</div>` }).join('')}</div>`
-    return this.frame('wide', `<div class="row sp" style="margin-bottom:12px"><h2>${t('decor')}</h2><span class="tag" style="font-size:27px">${icon('ui_coin', 36)}${num(s.coins)}</span></div>${this.tabs('decor', ['grow', 'awning', 'cloth', 'lights', 'sign', 'ground'].map((k) => [k, t('decor.' + k)]))}<div class="scroll hit">${b}</div>`, true, '#B5C9B2')
-  }
-  private settings() {
-    const s = this.core.s.settings
-    const range = (k: 'music' | 'sfx', ic: string) => `<label class="set">${icon(ic, 42)}<span>${t('set.' + k)}</span><input type="range" name="${k}" min="0" max="100" value="${Math.round(s[k] * 100)}"></label>`
-    const sw = (k: 'reducedMotion' | 'highContrast', n: string) => `<div class="row sp" style="min-height:64px"><span>${t(n)}</span><button class="sw ${s[k] ? 'on' : ''}" role="switch" aria-checked="${s[k]}" aria-label="${t(n)}" data-a="toggle" data-v="${k}"></button></div>`
-    return this.frame('sm', `<h2 style="margin-bottom:8px">${t('settings')}</h2>${this.platform.muted ? `<p>${t('set.muted')}</p>` : ''}${range('music', 'ui_music')}${range('sfx', 'ui_sound')}${sw('reducedMotion', 'set.motion')}${sw('highContrast', 'set.contrast')}
-    <div class="row sp" style="min-height:70px"><span>${t('set.lang')}</span><span class="row" style="gap:8px"><button class="btn ${locale() === 'en' ? '' : 'g'}" data-a="lang" data-v="en">English</button><button class="btn ${locale() === 'zh' ? '' : 'g'}" data-a="lang" data-v="zh">繁體中文</button></span></div>
-    <div class="row" style="justify-content:center;margin-top:12px;gap:12px">${this.core.s.phase === 'SERVICE' && this.screen === 'shop' ? `<button class="btn g sm" data-a="ask" data-v="sureDay">${t('set.day')}</button>` : ''}<button class="btn b sm" data-a="ask" data-v="sureReset">${t('set.reset')}</button></div>`)
+    if (same) { const q = this.layer.querySelector<HTMLElement>('.panel'); if (q) q.style.animation = 'none'; const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = old; if (sel) this.layer.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }) }
   }
 
-  // ---- every frame: combo timer, end of day, and the first-minute coach ----
-  tick(now: number) {
-    const s = this.core.s
-    if (this.dayEndsAt && Date.now() > this.dayEndsAt && !this.stack.length && this.screen === 'shop' && !this.moving) { this.dayEndsAt = 0; if (this.core.dayFinished) this.core.closeShop() }
-    const cb = this.core.combo, bar = this.hud.children[5] as HTMLElement | undefined
-    if (bar) this.put('streak', bar, cb.n && s.phase === 'SERVICE' ? `<div class="pill"><span>${t('combo.next', { n: cb.n, m: cb.mult.toFixed(1) })}</span><div class="bar"><i style="width:${Math.ceil(cb.left / BAL.comboSec * 20) * 5}%"></i></div><span class="s">${t('sec', { n: Math.ceil(cb.left) })}</span></div>` : '')
-    const step = this.lesson(), path = step?.path ?? null
-    this.hand.hidden = this.coach.hidden = !step; if (!step || !path) { this.handAt = now; return }
-    if (step.text !== this.coach.textContent) { this.coach.textContent = step.text; this.handAt = now }
+  // ---- every frame: combo timer, end of the day, and the first-minute coach ----
+  tick() {
+    const s = this.core.s, now = performance.now()
+    if (this.dayEndsAt && now > this.dayEndsAt && !this.stack.length && this.screen === 'shop' && !this.moving) { this.dayEndsAt = 0; this.core.closeShop() }
+    const cb = this.core.combo, bar = this.hud.children[7] as HTMLElement
+    this.put('streak', bar, cb.n && s.phase === 'SERVICE' ? `<div class="pill"><span>${t('combo.next', { n: cb.n, m: cb.mult.toFixed(1) })}</span><div class="bar"><i style="width:${Math.ceil(cb.left / BAL.comboSec * 20) * 5}%"></i></div></div>` : '')
+    const step = this.moving || this.party || this.stack.length || this.card || this.lock ? null : this.lesson()
+    this.coach.hidden = !step; if (!step) { this.hand.hidden = true; this.keys.coach = ''; return }
+    if (step.text !== this.keys.coach) { this.keys.coach = step.text; this.coach.textContent = step.text; this.coachAt = now }
     this.coach.style.left = step.at[0] + 'px'; this.coach.style.top = step.at[1] + 'px'
-    if (!this.hand.innerHTML) this.hand.innerHTML = icon('ui_hand', 92)
-    const k = ((now - this.handAt) / 1900) % 1, e = k < 0.12 ? 0 : k > 0.82 ? 1 : (1 - Math.cos(((k - 0.12) / 0.7) * Math.PI)) / 2
-    const [a, b] = [path[0], path[1] ?? path[0]], tap = step.still ? 0 : path.length === 1 ? Math.abs(Math.sin(k * Math.PI * 2)) * 14 : k < 0.12 || k > 0.86 ? 12 : 0
-    const low = a[1] > 560 // near the bottom edge the hand points down so it stays on screen
-    this.hand.style.transform = `translate(${a[0] + (b[0] - a[0]) * e - (low ? 50 : 30)}px,${a[1] + (b[1] - a[1]) * e + (low ? -112 - tap : tap - 4)}px) rotate(${low ? 180 : 0}deg)`
-    this.hand.style.opacity = path.length === 2 && k > 0.92 ? '0' : '1'
+    // Words at once, the hand only for someone who has been still for five seconds.
+    const idle = now - Math.max(this.touchedAt, this.coachAt) - 5000, path = step.path; this.hand.hidden = idle < 0 || !path; if (idle < 0 || !path) return
+    if (!this.hand.innerHTML) this.hand.innerHTML = icon('ui_hand', 86)
+    const k = (idle / 1900) % 1, e = k < 0.12 ? 0 : k > 0.82 ? 1 : (1 - Math.cos(((k - 0.12) / 0.7) * Math.PI)) / 2, [a, b] = [path[0], path[1] ?? path[0]], tap = this.core.settings.reducedMotion ? 0 : path.length === 1 ? Math.abs(Math.sin(k * Math.PI * 2)) * 12 : 0, low = a[1] > 560
+    this.hand.style.transform = `translate(${a[0] + (b[0] - a[0]) * e - (low ? 48 : 28)}px,${a[1] + (b[1] - a[1]) * e + (low ? -104 - tap : tap - 4)}px) rotate(${low ? 180 : 0}deg)`
   }
-  /** What the coach shows now. The first delivery is read from the shop itself, so each step stays until it is really done. */
-  private lesson(): { path: [number, number][]; text: string; at: [number, number]; still?: boolean } | null {
-    const c = this.core, s = c.s, garden: [number, number] = [300, 124], tray: [number, number] = [330, 566]
-    if (s.tutorial >= 7 || s.phase !== 'SERVICE' || this.paused()) return null
-    const row = (l: number[]): [number, number][] => { const r = l.filter((i) => Math.floor(i / 4) === Math.floor(l[0] / 4)); return [[plotX(r[0]), plotY(r[0])], [plotX(r.at(-1)!) + (r.length > 1 ? 0 : 60), plotY(r[0])]] }
-    if (s.tutorial === 0) {
-      if (this.swept && (s.inventory.daisy ?? 0) >= 2) s.tutorial = 1
-      const ripe = s.plots.map((_, i) => i).filter((i) => c.stage(i) === 'ripe')
-      return ripe.length ? { path: row(ripe), text: t('coach.harvest'), at: garden } : null
-    }
+  private spot(sel: string): [number, number][] | undefined { const b = this.el.querySelector(sel); if (!b) return; const r = b.getBoundingClientRect(), o = this.el.getBoundingClientRect(), k = 1280 / o.width; return [[(r.left + r.width / 2 - o.left) * k, (r.top + r.height / 2 - o.top) * k]] }
+  /** Read from what is really there, so a reload or an odd order of doing things never leaves the player stuck. */
+  private lesson(): { path?: [number, number][]; text: string; at: [number, number] } | null {
+    const c = this.core, s = c.s, garden: [number, number] = [270, 222], tray: [number, number] = [716, 566 - 22]
+    if (this.screen === 'town') { const post = !s.town.lots.post; return post ? { path: [[TOWN_POS.post[0] + 114, TOWN_POS.post[1] + 150]], text: t('coach.post'), at: [394, 348] } : null }
+    if (this.screen !== 'shop' || s.phase !== 'SERVICE') return null
+    if (s.town.open && !s.town.visited) return { path: this.spot('[data-v=town]'), text: t('coach.town'), at: [960, 104] }
+    if (s.tutorial >= 7) return null
+    const row = (l: number[]): [number, number][] => { const r = l.filter((i) => Math.floor(i / 4) === Math.floor(l[0] / 4)); return r.length > 1 ? [[plotX(r[0]), plotY(r[0])], [plotX(r.at(-1)!), plotY(r[0])]] : [[plotX(r[0]), plotY(r[0])]] }
+    const ripe = s.plots.map((_, i) => i).filter((i) => i < s.plotCount && c.stage(i) === 'ripe'), tab = (d: string): { path?: [number, number][] } => ({ path: this.spot(`[data-a=drawer][data-v=${d}]`) })
     if (s.tutorial < 4) {
       const who = s.orders.findIndex((o) => o?.recipe === 'spring_posy'); if (who < 0) return null
-      if (c.matchFor(who) >= 0) return { path: [[custX(who), 300]], text: t('coach.deliver'), at: [custX(who), 412] }
-      const p = jobPos('bench', 0, s.stations.bench)
-      if (s.jobs.bench[0]?.recipe === 'spring_posy') {
-        if (c.jobProgress('bench', 0) < 1) return { path: [[p.x, p.y]], text: t('coach.wait'), at: [960, 412], still: true }
-        const free = c.freeSlot; this.scene.glowShelf(free)
-        return { path: free < 0 ? [[p.x, p.y]] : [[p.x, p.y], [slotX(free), slotY(free)]], text: t('coach.shelve'), at: [960, 412] }
-      }
-      return c.canCraft(recipe('spring_posy')) ? { path: [[recipeX(0), RECIPE_Y]], text: t('coach.craft'), at: [860, 566] } : null
+      if (c.matches(who).length) return { path: [[custX(who), 440]], text: t('coach.deliver'), at: [1040, 566 - 8] }
+      if (s.jobs.bench.length) return { text: t('coach.wait'), at: [690, 330 - 50] }
+      if (c.canCraft(recipe('spring_posy'))) return this.drawer === 'recipe' ? { path: this.spot('[data-a=craft][data-v=spring_posy]'), text: t('coach.craft'), at: tray } : { ...tab('recipe'), text: t('coach.recipes'), at: tray }
+      return ripe.length ? { path: row(ripe), text: t('coach.harvest'), at: garden } : null
     }
     const cost = crop('strawberry').seed, empty = s.plots.map((_, i) => i).filter((i) => i < s.plotCount && c.stage(i) === 'empty')
     if (s.tutorial < 6) {
-      if (s.coins < cost || !empty.length) return null
-      return this.seedId !== 'strawberry' ? { path: [[seedX(1), SEED_Y]], text: t('coach.seed'), at: tray } : { path: row(empty), text: t('coach.plant', { n: cost }), at: garden }
+      if (s.coins < cost || !empty.length || !c.seedOpen('strawberry')) return null
+      if (this.seedId !== 'strawberry') return this.drawer === 'seed' ? { path: this.spot('[data-a=seed][data-v=strawberry]'), text: t('coach.seed'), at: tray } : { ...tab('seed'), text: t('coach.seeds'), at: tray }
+      return { path: row(empty), text: t('coach.plant', { n: cost }), at: garden }
     }
-    const again = c.replantable
-    return again.length >= 2 && !this.scene.swiping && s.coins >= again.slice(0, 2).reduce((n, i) => n + crop(s.plots[i].last!).seed, 0) ? { path: [[AGAIN_X, SEED_Y]], text: t('coach.again'), at: tray } : null
+    return c.replantable.length >= 2 && !this.scene.swiping && s.coins >= 10 ? { path: this.spot('[data-a=again]'), text: t('coach.again'), at: [250, 566] } : null
   }
 }

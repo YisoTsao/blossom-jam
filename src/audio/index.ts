@@ -35,7 +35,7 @@ export class Sound {
   private strings = new Map<number, AudioBuffer>()
   private noise!: AudioBuffer
   private song: 'day' | 'night' = 'day'; private step = 0; private startAt = 0; private loop = 0; private timer = 0
-  private vol = { music: 0.6, sfx: 0.9 }; private hush = { platform: false, ad: false }
+  private vol = { music: 0.6, sfx: 0.9 }; private hush = { platform: false, ad: false, away: false }
   /** Browsers only allow audio after a touch, so call this from pointerdown. */
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume(); return }
@@ -49,8 +49,10 @@ export class Sound {
   }
   setVolumes(music: number, sfx: number) { this.vol = { music, sfx }; this.apply() }
   setPlatformMute(m: boolean) { this.hush.platform = m; this.apply() }
+  /** The window is open but something else has the focus. */
+  setAway(m: boolean) { this.hush.away = m; this.apply() }
   setAdMute(m: boolean) { this.hush.ad = m; this.apply() }
-  private apply() { if (!this.ctx) return; const t = this.ctx.currentTime; this.master.gain.setTargetAtTime(this.hush.platform || this.hush.ad ? 0 : 1, t, 0.05); this.music.gain.setTargetAtTime(this.vol.music * 0.42, t, 0.05); this.sfx.gain.setTargetAtTime(this.vol.sfx * 0.6, t, 0.02) }
+  private apply() { if (!this.ctx) return; const t = this.ctx.currentTime; this.master.gain.setTargetAtTime(this.hush.platform || this.hush.ad || this.hush.away ? 0 : 1, t, 0.05); this.music.gain.setTargetAtTime(this.vol.music * 0.42, t, 0.05); this.sfx.gain.setTargetAtTime(this.vol.sfx * 0.6, t, 0.02) }
   play(song: 'day' | 'night') {
     if (song === this.song && this.timer) return
     this.song = song; if (!this.ctx) return

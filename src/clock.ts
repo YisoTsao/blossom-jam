@@ -1,7 +1,8 @@
-/** Single source of time, so tests can run a day quickly without touching the rules. */
-let base = Date.now(), virt = base, speed = 1
+/** The wall clock, plus a play speed, so tests can run a day quickly without touching the rules. */
+let ahead = 0
 export const clock = {
-  now: () => virt + (Date.now() - base) * speed,
-  setSpeed(k: number) { virt = clock.now(); base = Date.now(); speed = k },
-  skip(ms: number) { virt += ms },
+  /** How fast play time runs. 1 for players. */
+  speed: 1,
+  now: () => Date.now() + ahead,
+  skip(ms: number) { ahead += ms },
 }

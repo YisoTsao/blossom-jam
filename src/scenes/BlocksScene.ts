@@ -2,7 +2,7 @@ import type Phaser from 'phaser'
 import { ART } from '../assets'
 import { COLORS, N, fits, fullLines, sizeOf, type Piece } from '../core/blocks'
 import { t } from '../i18n'
-import { PlaceScene, type Img } from './base'
+import { PlaceScene, backsFor, type Img } from './base'
 import { GRID, HAND } from './layout'
 
 const at = (i: number) => [GRID.x + (i % N) * GRID.cell + 32, GRID.y + Math.floor(i / N) * GRID.cell + 32] as const
@@ -11,9 +11,9 @@ export class BlocksScene extends PlaceScene {
   private hand: (Phaser.GameObjects.Container | null)[] = [null, null, null]; private shown: (Piece | null)[] = [null, null, null]
   private ghost!: Phaser.GameObjects.Graphics; private slots!: Phaser.GameObjects.Graphics
   private drag: { k: number; moved: boolean; x: number; y: number; lift: number } | null = null; private sel = -1
-  constructor() { super('blocks', () => 'bg_greenhouse') }
+  constructor() { super('blocks') }
   private get run() { return this.core.s.town.runs.blocks }
-  protected build() { this.slots = this.add.graphics().setDepth(5); this.ghost = this.add.graphics().setDepth(25) }
+  protected build() { this.layer(backsFor('blocks', 0)[0], 0, 0); this.slots = this.add.graphics().setDepth(5); this.ghost = this.add.graphics().setDepth(25) }
   protected refresh() { this.drag = null; this.sel = -1; this.ghost.clear(); this.shown = [null, null, null]; for (const h of this.hand) h?.destroy(); this.hand = [null, null, null]; this.sync() }
   restart() { this.refresh() }
   /** Draws whatever changed on the bed and in the hand. */
