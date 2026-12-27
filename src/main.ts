@@ -88,12 +88,12 @@ async function boot() {
     restart: (g) => (g === 'drop' ? drop : blocks).restart(), shaken: () => drop.shaken(), blocksChanged: () => blocks.sync(),
     loadSeason: (n) => loadBacks([...backsFor('town', n), ...backsFor('shop', n)]),
     seasonChanged: () => { if (now === 'town') town.show(); else scene.show() },
-    party: () => town.party(true), built: (l) => town.repaired(l), gift: (id) => desk.setGift(id),
+    party: () => town.party(true), built: (l) => { if (now === 'town') town.repaired(l) }, gift: (id) => desk.setGift(id),
     save, motion, wipe() { stopped = true; store.reset(core.save); location.reload() },
   }
   const fit = () => {
     const s = Math.min(innerWidth / 1280, innerHeight / 720), x = (innerWidth - 1280 * s) / 2, y = (innerHeight - 720 * s) / 2
-    $('stage').style.transform = `translate(${x}px,${y}px) scale(${s})`; $('stage').classList.toggle('tiny', s < 0.66)
+    $('stage').style.transform = `translate(${x}px,${y}px) scale(${s})`; $('stage').classList.toggle('tiny', s < 0.66); $('stage').classList.toggle('phone', s < 0.6)
     Object.assign($('canvas').style, { left: x + 'px', top: y + 'px', width: 1280 * s + 'px', height: 720 * s + 'px' })
     const q = quality(); if (q !== k) { k = q; game.scale.resize(1280 * k, 720 * k); for (const p of Object.values(scenes)) p.setQuality(k) }
   }

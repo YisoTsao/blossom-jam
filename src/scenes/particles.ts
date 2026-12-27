@@ -12,7 +12,7 @@ export class Particles {
       const a = Math.random() * Math.PI * 2, v = (o.speed ?? 80) * (0.4 + Math.random() * 0.6)
       p.on = true; p.vx = Math.cos(a) * v + (o.vx ?? 0); p.vy = Math.sin(a) * v - (o.up ?? 0); p.g = o.g ?? 0; p.spin = (Math.random() - 0.5) * (o.spin ?? 3); p.life = 0; p.max = (o.life ?? 0.8) * (0.7 + Math.random() * 0.5); p.s = ((o.s ?? 1) * (0.7 + Math.random() * 0.5)) / ART; p.fade = o.alpha ?? 1
       const sp = o.spread ?? 0
-      p.img.setTexture('a' + frameOf(frame)!.page, frame).setPosition(x + (Math.random() - 0.5) * sp, y + (Math.random() - 0.5) * sp).setVisible(true).setRotation(0)
+      p.img.setTexture('a' + frameOf(frame)!.page, frame).setPosition(x + (Math.random() - 0.5) * sp, y + (Math.random() - 0.5) * sp).setVisible(true).setRotation(0).setAlpha(0).setScale(p.s * 0.7)
     }
   }
   update(dt: number) {

@@ -33,12 +33,12 @@ button.pill{position:relative}button.pill::after{content:"";position:absolute;in
 /* ---- the drawer: a wooden tray with seed packets or recipe cards ---- */
 .tools{position:absolute;left:10px;bottom:7px;display:flex;gap:7px}
 .tool{position:relative;width:103px;height:102px;border-radius:24px 21px 25px 20px;background:var(--warm);border:2.6px solid var(--cocoa);box-shadow:0 4px 0 #8A5A5E33;display:grid;justify-items:center;align-content:center;gap:3px;font-weight:600;transition:transform .12s}.tool:active{transform:translateY(3px)}.tool.on{background:#D9EAF2;box-shadow:0 0 0 4px #7FAFC9}
-.tool span:not(.ic){font-size:22px;line-height:1.1}.tiny{position:absolute;right:-5px;top:-8px;display:flex;align-items:center;height:28px;padding:0 7px 0 3px;border-radius:14px;background:var(--cream);border:2.2px solid var(--cocoa);font:600 18.5px/1 Fredoka,Huninn}
+.tool span:not(.ic){font-size:22px;line-height:1.1}.cost{position:absolute;right:-5px;top:-8px;display:flex;align-items:center;height:28px;padding:0 7px 0 3px;border-radius:14px;background:var(--cream);border:2.2px solid var(--cocoa);font:600 18.5px/1 Fredoka,Huninn}
 .tabs2{position:absolute;left:372px;bottom:106px;display:flex;gap:6px}
 .tabs2 button{position:relative;display:flex;align-items:center;gap:6px;height:46px;padding:0 20px 4px 12px;border-radius:20px 18px 0 0;background:#EBD9C4;border:2.6px solid var(--cocoa);border-bottom:0;font-weight:600;color:#6b5046}.tabs2 button::before{content:"";position:absolute;inset:-14px 0 0}.tabs2 button.on{background:var(--warm);color:var(--ink);height:50px;margin-top:-4px}
 .drawer{position:absolute;left:352px;bottom:7px;width:736px;height:104px;border-radius:26px 22px 24px 27px;background:var(--warm);border:2.6px solid var(--cocoa);box-shadow:0 4px 0 #8A5A5E33,inset 0 0 0 4px #FFFDF7}
-.cards{display:flex;gap:8px;height:100%;overflow-x:auto;overflow-y:hidden;padding:9px 12px;scrollbar-width:none;touch-action:pan-x;border-radius:22px;overscroll-behavior:contain}.cards::-webkit-scrollbar{display:none}.drawer.more .cards{margin:0 38px;padding:9px 6px}
-.slide{position:absolute;top:0;width:40px;height:100%;font-size:40px;font-weight:600;line-height:1}.slide.l{left:0}.slide.r{right:0}
+.cards{display:flex;gap:8px;height:100%;overflow-x:auto;overflow-y:hidden;padding:9px 12px;scrollbar-width:none;touch-action:pan-x;border-radius:22px;overscroll-behavior:contain}.cards::-webkit-scrollbar{display:none}.drawer.more .cards{margin:0 46px;padding:9px 6px}
+.slide{position:absolute;top:0;width:48px;height:100%;font-size:40px;font-weight:600;line-height:1}.slide.l{left:0}.slide.r{right:0}
 .card{position:relative;flex:0 0 94px;height:82px;border-radius:18px 15px 19px 16px;background:#FFFDF8;border:2.2px solid #B99E8C;display:grid;justify-items:center;align-content:center;transition:transform .12s}
 .card b{display:flex;align-items:center;gap:2px;font-weight:600;font-size:20px;line-height:22px}.card .count{position:absolute;right:-4px;top:-6px;min-width:30px;height:27px;padding:0 6px;border-radius:14px;background:var(--cream);border:2.2px solid var(--cocoa);font:600 19px/22px Fredoka,Huninn;text-align:center}
 .card.on{border-color:var(--berry);background:#FFF0EF;box-shadow:0 0 0 3px var(--berry)}.card.poor b{color:var(--bad)}.card.poor>.ic,.card.recipe.dim>.ic{opacity:.55}.card:active{transform:scale(.95)}
@@ -103,7 +103,7 @@ input[type=range]::-moz-range-track{height:13px;border-radius:8px;background:#F0
 
 /* ---- the two games ---- */
 .side{position:absolute;left:18px;top:80px;width:300px;padding:16px 18px;border-radius:28px 25px 30px 26px;background:var(--cream);border:2.8px solid var(--cocoa);box-shadow:0 6px 0 #8A5A5E33}.side h2{font-size:26px}.side .stat{padding:2px 0}.side .btn{min-height:60px;padding:6px 13px;font-size:20px;margin-top:10px;white-space:nowrap}.side.right{left:auto;right:18px}.side hr{border:0;border-top:2px dashed #E3BFAE;margin:10px 0}.side>b,.side .row>b{font-weight:600}
-.chain{display:flex;flex-wrap:wrap;gap:6px 9px;align-items:center;justify-content:center;margin-top:8px}.faint{opacity:.42}.score{display:grid;margin:8px 0 4px}.score b{font-size:50px;line-height:1;color:var(--berry);font-weight:700;font-variant-numeric:tabular-nums}
+.chain{display:flex;flex-wrap:wrap;gap:6px 9px;align-items:center;justify-content:center;margin-top:8px}.faint{opacity:.42}.score{display:grid;margin:8px 0 4px}.score b{font-size:50px;line-height:1.2;color:var(--berry);font-weight:700;font-variant-numeric:tabular-nums}
 
 /* ---- above everything ---- */
 #stage:not([data-screen=shop]) #hud,#stage:not([data-screen=shop]) #pop{display:none}
@@ -118,4 +118,9 @@ input[type=range]::-moz-range-track{height:13px;border-radius:8px;background:#F0
 .calm *{animation-duration:.01s!important;transition:none!important}.calm .toast,.calm .combo{animation:none!important}
 .tabs2 .dot{right:-7px;top:-7px}
 .mill i:last-child{margin:-52px 0 0 0}
-.side .row .btn{padding:6px 10px;gap:5px}.side .row{flex-wrap:nowrap}
+.side .row .btn{padding:6px 10px;gap:5px}
+.side .btn{min-width:56px}.side .btn .tag{margin-left:0}
+.side .btn.b{flex:1 0 100%}.side .btn.g{flex:1}
+/* Landscape phones: the 720-high design shrinks to about 54%, so nothing may be set below 21px. */
+#stage.phone .small,#stage.phone .top span:not(.ic),#stage.phone .place .sign,#stage.phone .card b,#stage.phone .card .count,#stage.phone .need,#stage.phone .needs.n3 .need,#stage.phone .cost,#stage.phone .guest,#stage.phone .tag small,#stage.phone .stat.sub,#stage.phone .stat.sub b,#stage.phone .friend p,#stage.phone .offer em,#stage.phone .mini,#stage.phone .opts button,#stage.phone .queue em,#stage.phone .streak .pill,#stage.phone .side .btn,#stage.phone .make b,#stage.phone .pill.warn,#stage.phone .sell.lock,#stage.phone .card.locked{font-size:21px}
+#stage.phone .top{min-width:86px;padding:0 3px}#stage.phone .needs.n3 .need{line-height:23px}#stage.phone .guest .nm{line-height:1.05}#stage.phone .panel.close{gap:8px}#stage.phone .hud.right .top span:not(.ic){letter-spacing:-.3px}#stage.phone .slide{width:54px}#stage.phone .drawer.more .cards{margin:0 52px}

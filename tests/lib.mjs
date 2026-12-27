@@ -10,14 +10,15 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 export const serve = (dir) => new Promise((ok) => { const s = createServer(async (q, r) => { const p = new URL(q.url, 'http://x').pathname; try { const b = await readFile(join(dir, p === '/' ? 'index.html' : p)); r.writeHead(200, { 'content-type': types[extname(p) || '.html'] ?? 'application/octet-stream' }); r.end(b) } catch { r.writeHead(404); r.end() } }); s.listen(0, () => ok({ url: `http://localhost:${s.address().port}/`, close: () => s.close() })) })
 const chrome = process.env.CHROME ?? ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync)
 export const launch = () => chromium.launch({ executablePath: chrome, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] })
-export const KEY = 'blossom-jam-save'
+export const KEY = 'blossom-jam-save-v4', OLD = 'blossom-jam-save'
 /** 收集結果，最後以失敗數決定結束碼。 */
 export function report() { let bad = 0; return { ok: (name, pass, info = '') => { if (!pass) bad++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${info !== '' ? '  （' + info + '）' : ''}`) }, end: () => { console.log(bad ? `\n${bad} 項失敗` : '\n全部通過'); process.exitCode = bad ? 1 : 0 } } }
-export async function open(browser, url, { w = 1280, h = 720, locale = 'zh-TW', touch = false, save, query = '', init, dpr = 1, ready = true } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale, hasTouch: touch, isMobile: touch, deviceScaleFactor: dpr }), page = await ctx.newPage(), errors = []
+export async function open(browser, url, { w = 1280, h = 720, locale = 'zh-TW', touch = false, save, query = '', init, dpr = 1, ready = true, sdk, ctx: shared } = {}) {
+  const ctx = shared ?? await browser.newContext({ viewport: { width: w, height: h }, locale, hasTouch: touch, isMobile: touch, deviceScaleFactor: dpr }), page = await ctx.newPage(), errors = []
   page.on('pageerror', (e) => errors.push(String(e.stack ?? e))); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  if (sdk && !shared) await ctx.route('https://sdk.crazygames.com/**', (q) => (sdk === 'blocked' ? q.abort() : q.fulfill({ contentType: 'text/javascript', body: sdk })))
   if (init) await ctx.addInitScript(init)
-  if (save) await ctx.addInitScript(([k, s]) => { if (!localStorage.getItem(k) && !sessionStorage.getItem('seeded')) { localStorage.setItem(k, s); sessionStorage.setItem('seeded', '1') } }, [KEY, save])
+  if (save) await ctx.addInitScript(([k, s]) => { if (!localStorage.getItem(k) && !sessionStorage.getItem('seeded')) { localStorage.setItem(k, s); sessionStorage.setItem('seeded', '1') } }, [OLD, save])
   const booted = () => page.waitForFunction(() => window.bj && !document.getElementById('boot'), null, { timeout: 25000 })
   await page.goto(url + '?debug' + query); if (ready) await booted()
   const s = Math.min(w / 1280, h / 720), ox = (w - 1280 * s) / 2, oy = (h - 720 * s) / 2, X = (x) => ox + x * s, Y = (y) => oy + y * s
@@ -32,3 +33,9 @@ export async function open(browser, url, { w = 1280, h = 720, locale = 'zh-TW', 
   }
   return g
 }
+/** 假的 SDK v3：記下每次呼叫，並讓測試切換靜音與帳號。資料以帳號分開存放。 */
+export const FAKE_SDK = `(() => { const calls = [], mute = [], auth = [], who = () => localStorage.getItem('fake-user') ?? 'guest'
+  const settings = { muteAudio: false }, log = (n) => (...a) => { calls.push(n) }
+  window.fake = { calls, mute(v) { settings.muteAudio = v; mute.forEach((f) => f({ muteAudio: v })) }, login(u) { localStorage.setItem('fake-user', u); auth.forEach((f) => f({ username: u })) } }
+  window.CrazyGames = { SDK: { environment: 'local', init: async () => {}, game: { settings, gameplayStart: log('gameplayStart'), gameplayStop: log('gameplayStop'), loadingStart: log('loadingStart'), loadingStop: log('loadingStop'), happytime: log('happytime'), addSettingsChangeListener: (f) => mute.push(f) },
+    ad: { requestAd: log('requestAd'), hasAdblock: async () => { calls.push('hasAdblock'); return false } }, data: { getItem: (k) => localStorage.getItem(who() + ':' + k), setItem: (k, v) => localStorage.setItem(who() + ':' + k, v) }, user: { systemInfo: { locale: 'en-US', device: { type: 'desktop' } }, addAuthListener: (f) => auth.push(f) } } } })()`
