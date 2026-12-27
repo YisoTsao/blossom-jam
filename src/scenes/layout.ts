@@ -10,8 +10,8 @@ export const FEET = 520, BUBBLE_Y = 354
 export const custX = (i: number) => 938 + i * 122
 export function customerAt(x: number, y: number) { if (y < 316 || y > 530) return -1; const i = Math.floor((x - 877) / 122); return i >= 0 && i < 3 ? i : -1 }
 export const slotX = (i: number) => 942 + (i % 4) * 84
-export const slotY = (i: number) => (i < 4 ? 222 : 285)
-export function slotAt(x: number, y: number) { const c = Math.floor((x - 900) / 84), r = y >= 188 && y < 254 ? 0 : y >= 254 && y < 316 ? 1 : -1; return c >= 0 && c < 4 && r >= 0 ? r * 4 + c : -1 }
+export const slotY = (i: number) => (i < 4 ? 228 : 278)
+export function slotAt(x: number, y: number) { const c = Math.floor((x - 900) / 84), r = y >= 188 && y < 253 ? 0 : y >= 253 && y < 316 ? 1 : -1; return c >= 0 && c < 4 && r >= 0 ? r * 4 + c : -1 }
 export const stationX: Record<StationId, number> = { bench: 588, pot: 692, tea: 794 }
 export const STATION_Y = 506
 export const jobPos = (st: StationId) => ({ x: stationX[st], y: 394 })

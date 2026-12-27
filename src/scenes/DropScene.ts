@@ -14,7 +14,7 @@ export class DropScene extends PlaceScene {
     this.guide = this.add.graphics().setDepth(10); this.held = this.img(640, POT.dropY, 'fruit_0').setDepth(30)
     this.layer(backsFor('drop', 0)[0], 0, 0)
     this.img(640, 424, 'jar_back').setDepth(4); this.img(640, 424, 'jar_front').setDepth(60)
-    this.img(316, 700, 'bust_fox', 0.9).setOrigin(0.5, 1).setDepth(70); this.img(962, 706, 'bust_duck', 0.92).setOrigin(0.5, 1).setDepth(70)
+    this.img(316, 700, 'bust_fox', 0.9).setOrigin(0.5, 1).setDepth(70); this.img(972, 712, 'cust_duck_happy', 1.25).setOrigin(0.5, 1).setDepth(70)
     const key = (e: KeyboardEvent, on: boolean) => {
       if (this.d.ui.screen !== 'drop' || this.d.ui.blocked()) return
       const k = e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : null

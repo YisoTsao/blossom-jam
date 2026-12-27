@@ -13,7 +13,7 @@ export class DeskScene extends PlaceScene {
   protected refresh() { this.who(false) }
   private who(happy: boolean) {
     const id = this.d.ui.letterWho; this.guest.setVisible(!!id); this.gift.setVisible(!!id); if (!id) return
-    const bust = id === 'poppy' || id === 'fox' || (id === 'duck' && !happy); this.frame(this.guest, bust && !happy ? 'bust_' + id : `cust_${id}_${happy ? 'happy' : 'idle'}`); this.guest.setOrigin(0.5, 1); this.size = Math.min(1.5, 200 / (this.guest.frame.height / ART))
+    const bust = id === 'fox'; this.frame(this.guest, bust && !happy ? 'bust_' + id : `cust_${id}_${happy ? 'happy' : 'idle'}`); this.guest.setOrigin(0.5, 1); this.size = Math.min(1.5, 200 / (this.guest.frame.height / ART))
     this.guest.setScale(this.size / ART)
   }
   setGift(id: string) { if (!this.gift || !id) return; if (!this.guest.visible) this.refresh(); this.frame(this.gift, `prod_${id}_1`) }

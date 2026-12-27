@@ -9,7 +9,7 @@ import { BUBBLE_Y, COIN, DRAWER, FEET, H, STATION_Y, W, custX, customerAt, jobPo
 /** Back to front: sky, clouds, far trees, ground, the town in the distance, then everything by its own shelf of numbers. */
 const D = { sky: 0, cloud: 1, far: 2, ground: 3, mini: 5, fence: 9, field: 10, plot: 12, crop: 20, girl: 40, cloth: 45, station: 50, stall: 60, shelf: 64, awning: 70, lights: 72, sign: 74, cust: 80, rope: 88, bubble: 100, tint: 120, glow: 125, drag: 140 }
 const INK = '#49312B', KINDS = ['bench', 'pot', 'tea'] as const
-const PROD = 0.54, GUEST = 0.96
+const PROD = 0.475, GUEST = 0.96
 type Tone = 'morning' | 'service' | 'closing' | 'night'
 /** Ripe crops are cut from the master painting; the younger stages are drawn on a taller canvas. */
 const cropFit = (i: Img) => { const tall = i.frame.height / ART > 100; i.setOrigin(0.5, tall ? 124 / 140 : 1); return tall ? 0.74 : 0.96 }
@@ -103,11 +103,12 @@ export class ShopScene extends PlaceScene {
       this.st[st] = { img: this.img(x, STATION_Y, 'station_' + st, 0.78).setOrigin(0.5, 1).setDepth(D.station), glow: this.img(x, y, 'fx_glow', 0.62).setDepth(D.station + 1).setVisible(false), ring: this.add.graphics().setDepth(D.station + 2), icon: this.img(x, y, 'prod_spring_posy_1', 0.36).setDepth(D.station + 3).setVisible(false), time: this.label(x, y + 25, '', 80, 20, 1).setStroke('#FFF9F0', 6).setDepth(D.station + 4), more: this.label(x + 27, y - 18, '', 40, 19, 1).setStroke('#FFF9F0', 6).setDepth(D.station + 4), done: false }
     }
     this.img(1068, 338, 'stall', 0.98).setDepth(D.stall)
-    for (let i = 0; i < BAL.shelfSlots; i++) this.locks.push(this.img(slotX(i), slotY(i) - 4, 'slot_locked', 0.9).setDepth(D.shelf))
+    this.add.graphics().setDepth(D.shelf - 1).fillStyle(0xba8a5c).lineStyle(2, 0x715b52).fillRect(905, 251, 326, 7).strokeRect(905, 251, 326, 7)
+    for (let i = 0; i < BAL.shelfSlots; i++) this.locks.push(this.img(slotX(i), slotY(i) - 2, 'slot_locked', 0.76).setDepth(D.shelf))
     this.img(1062, 534, 'rope', 1).setDepth(D.rope)
     this.marks = this.add.graphics().setDepth(D.shelf + 2)
     this.tint = this.add.rectangle(0, 0, W, H, 0xffffff, 0).setOrigin(0).setDepth(D.tint).setBlendMode(Phaser.BlendModes.MULTIPLY)
-    for (let i = 0; i < 7; i++) this.bulbs.push(this.img(890 + i * 60, 202, 'fx_glow', 0.8).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
+    for (let i = 0; i < 7; i++) this.bulbs.push(this.img(890 + i * 60, 202, 'fx_glow', 0.8).setTint(0xffd68a).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
     for (let i = 0; i < 12; i++) this.flies.push(this.img(Math.random() * W, 180 + Math.random() * 380, 'fx_glow', 0.14 + Math.random() * 0.1).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
     this.core.on((e) => this.onEvent(e))
   }
@@ -294,7 +295,7 @@ export class ShopScene extends PlaceScene {
   private drawMarks(from = this.sel, over = -1, cust = -1) {
     const g = this.marks; g.clear(); if (from < 0) return
     const p = this.core.s.shelf[from]; if (!p) return
-    const box = (i: number, col: number, w: number) => g.lineStyle(w, col, 1).strokeRoundedRect(slotX(i) - 39, slotY(i) - 31, 78, 62, 14)
+    const box = (i: number, col: number, w: number) => g.lineStyle(w, col, 1).strokeRoundedRect(slotX(i) - 38, slotY(i) - 26, 76, 50, 12)
     box(from, 0xa8485f, 4)
     for (let i = 0; i < BAL.shelfSlots; i++) if (this.core.canMerge(from, i)) box(i, i === over ? 0xa8485f : 0xe88fa0, i === over ? 5 : 4)
     this.cust.forEach((v, i) => { const o = this.core.s.orders[i]; if (v && !v.leaving && o && v.bubble.scale > 0.95) v.bubble.setScale(i === cust && this.core.accepts(o, p) ? 1.1 : 1) })

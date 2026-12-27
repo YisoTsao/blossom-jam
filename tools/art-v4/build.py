@@ -161,6 +161,9 @@ def room_kitchen():
     o=wall_(); a=art(5); d=art(4); over(o,cv2.resize(vec('panelling'),(1672,300)),0,478); over(o,A_(d[72:470,0:250]),0,40); over(o,A_(a[0:470,283:540]),250,0); beam(o,240,0,262,478); beam(o,500,0,526,478); beam(o,0,452,526,482)
     v=a[98:452,1068:1394].copy(); W=v.shape[1]; over(o,A_(v),1072,98); over(o,A_(v[:,::-1][:,:278]),1072+W,98); soft(o,a[0:140,1190:1394],1194,0,0,0,0,2); beam(o,1050,60,1074,478); beam(o,1050,448,1672,480); beam(o,1072,78,1672,102)
     over(o,cv2.resize(vec('desk_top')[:110],(1672,60)),0,0); over(o,cv2.resize(vec('desk_top'),(1672,250)),0,752); return o
+def edge(a,m=10):
+    """水彩筆觸會讓圖的最外圈露出空白，改用內側的顏色補滿（不縮放，格子才會對準）。"""
+    h,w=a.shape[:2]; return cv2.copyMakeBorder(a[m:h-m,m:w-m],m,m,m,m,cv2.BORDER_REFLECT)
 def webp(n,im,q=84): cv2.imwrite(DST+n+'.webp',cv2.cvtColor(im,cv2.COLOR_RGBA2BGRA) if im.shape[2]==4 else im[:,:,::-1],[cv2.IMWRITE_WEBP_QUALITY,q]); return os.path.getsize(DST+n+'.webp')//1024
 SN=['spring','summer','autumn','winter']
 def main():
@@ -171,7 +174,7 @@ def main():
     size={}
     for s in range(4):
         size['sky_'+SN[s]]=webp('sky_'+SN[s],sky(s),80); size['far_'+SN[s]]=webp('far_'+SN[s],season(far,s,True)); size['town_'+SN[s]]=webp('town_'+SN[s],season(tg,s,zone=blossoms(941,0))[250:]); size['shop_'+SN[s]]=webp('shop_'+SN[s],season(sg,s,zone=blossoms(sg.shape[0],321)))
-    webp('room_desk',dk); webp('room_kitchen',room_kitchen()); webp('room_greenhouse',vec('bg_greenhouse')[...,:3])
+    webp('room_desk',dk); webp('room_kitchen',room_kitchen()); webp('room_greenhouse',edge(vec('bg_greenhouse')[...,:3]))
     F={}; pos={}
     names={'mill':'mill','post':'post','bakery':'bakery','cafe':'cafe','board':'board','shop':'shop','kitchen':'kitchen','greenhouse':'greenhouse','fountain':'fountain'}
     R={'post':dict(ivy=[(18,96,250)],door=(151,226,86)),'bakery':dict(ivy=[(10,66,230)],door=(186,176,84)),'cafe':dict(ivy=[(96,96,250)],door=(217,204,80)),'kitchen':dict(ivy=[(6,58,250)],door=(197,192,86)),'greenhouse':dict(ivy=[(70,150,240)],door=(205,214,84)),'fountain':dict(ivy=[(110,196,180)])}

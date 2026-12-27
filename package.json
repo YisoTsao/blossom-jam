@@ -14,7 +14,9 @@
     "build:single": "bun run typecheck && vite build --mode single",
     "acceptance": "bun tests/acceptance.mjs",
     "e2e": "bun tests/e2e.mjs",
-    "e2e:town": "bun tests/town.mjs"
+    "e2e:town": "bun tests/town.mjs",
+    "e2e:sdk": "bun tests/sdk.mjs",
+    "shots": "bun tests/shots.mjs"
   },
   "dependencies": {
     "phaser": "4.3.0"

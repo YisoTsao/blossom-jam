@@ -25,7 +25,7 @@ export class TownScene extends PlaceScene {
     this.lamps = LAMPS.map(([x, y]) => this.img(x, y, 'lamp', 0.8).setOrigin(0.5, 1).setDepth(y))
     this.flags = [[520, 128, -2], [812, 120, 3]].map(([x, y, a]) => this.img(x, y, 'bunting', 0.62).setAngle(a).setDepth(280))
     this.night = this.add.rectangle(0, 0, W, H, 0x7a78bd, 1).setOrigin(0).setDepth(900).setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(0)
-    this.glows = [...LAMPS.map(([x, y]) => [x, y - 78, 1.2]), [394, 236, 1], [686, 246, 1], [935, 250, 1], [640, 330, 1.6], [838, 470, 1], [1114, 470, 1.2], [208, 450, 1.2]].map(([x, y, s]) => this.img(x, y, 'fx_glow', s).setDepth(905).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
+    this.glows = [...LAMPS.map(([x, y]) => [x, y - 78, 1.2]), [394, 236, 1], [686, 246, 1], [935, 250, 1], [640, 330, 1.6], [838, 470, 1], [1114, 470, 1.2], [208, 450, 1.2]].map(([x, y, s]) => this.img(x, y, 'fx_glow', s).setTint(0xffcf80).setDepth(905).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
   }
   /** What the map shows: during the feast still the season that is ending. */
   private season = 0
