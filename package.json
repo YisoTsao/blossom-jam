@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "art": "bun tools/build-art.mjs",
+    "art": "bun tools/build-art.mjs && python3 tools/art-v4/build.py",
     "fonts": "python3 tools/build-fonts.py",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

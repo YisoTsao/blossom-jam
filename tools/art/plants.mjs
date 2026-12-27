@@ -32,8 +32,8 @@ export const blueCluster = (x, y, s = 1) => at(x, y, leaf(4, -16, 26, 10, -30) +
 
 const B = 124 // ground line in a 128x140 crop frame
 const mound = el(64, B - 3, 29, 9.5, '#94705F', 2.2) + el(58, B - 6, 15, 4, '#B08C78', 0, 'opacity=".7"')
-const sh = shadow(70, B - 1, 36, 9, .34)
-const base = mound
+export const sh = shadow(70, B - 1, 36, 9, .34)
+export const base = mound
 // each crop: sprout, bud, ripe
 const S = {
   daisy: [
@@ -81,13 +81,13 @@ export const items = [
 ]
 
 // ---- products ----
-const sp = (list) => list.map(([x, y, r]) => spark(x, y, r, '#FFF6D8')).join('')
-const tiny = (x, y) => path(scallop(x, y, 5, 5, 5, .6), '#FFFDF8', 1.5) + el(x, y, 2.3, 2.3, C.butterD, 1)
+export const sp = (list) => list.map(([x, y, r]) => spark(x, y, r, '#FFF6D8')).join('')
+export const tiny = (x, y) => path(scallop(x, y, 5, 5, 5, .6), '#FFFDF8', 1.5) + el(x, y, 2.3, 2.3, C.butterD, 1)
 const seal = (x, y) => path(scallop(x, y, 8.5, 8.5, 9, .18), C.berry, 2) + path(star(x, y, 4.6, .5), '#D9899A', 0)
 const wrap = (c, cd) => path('M24 56L58 112Q60 114 62 112L96 56Q78 70 60 66Q42 70 24 56Z', c) + path('M60 66L60 112L94 58Q78 70 60 66Z', cd, 0, 'opacity=".55"') + path('M24 56Q42 70 60 66Q78 70 96 56', 'none') + path('M38 68L57 104M82 68L63 104', 'none', 1.4, 'opacity=".4"')
-const bouquet = (flowers, c, cd, bc, bd, fine) => flowers + wrap(c, cd) + (fine ? path(scallop(60, 62, 34, 7, 11, .3), C.cream, 1.8) : '') + (fine ? at(60, 88, '', 1) + bowBig(60, 86, bc, bd) + seal(60, 85) : bowBig(60, 88, bc, bd, .72))
+export const bouquet = (flowers, c, cd, bc, bd, fine) => flowers + wrap(c, cd) + (fine ? path(scallop(60, 62, 34, 7, 11, .3), C.cream, 1.8) : '') + (fine ? at(60, 88, '', 1) + bowBig(60, 86, bc, bd) + seal(60, 85) : bowBig(60, 88, bc, bd, .72))
 const bowBig = (x, y, f, d, s = 1.12) => at(x, y, path('M-2 3L-11 21L-4 19L1 24L3 5Z', d, 2) + path('M2 3L11 21L4 19L-1 24L-3 5Z', f, 2) + path('M0 0C-10 -14 -24 -12 -23 0C-24 11 -10 12 0 0Z', f) + path('M0 0C10 -14 24 -12 23 0C24 11 10 12 0 0Z', f) + el(0, 0, 5, 5.5, d, 2), s)
-const jar = (jam, jamD, cloth, clothD, label, fine) => {
+export const jar = (jam, jamD, cloth, clothD, label, fine) => {
   const b = 'M28 46Q22 50 22 60L22 94Q22 108 36 108L84 108Q98 108 98 94L98 60Q98 50 92 46Z'
   return path(b, '#FBF3EE') + clip('j' + label.length + (fine ? 1 : 0), `<path d="${b}"/>`, rect(20, 54, 80, 60, 0, jam, 0) + `<path d="M98 60Q92 100 40 108L98 110Z" fill="${jamD}" opacity=".6"/>` + path('M20 56Q34 50 48 56T76 56T104 56', 'none', 3, 'opacity=".6"', C.cream)) + path(b, 'none') +
     path('M30 62L30 90', 'none', 5, 'opacity=".85"', '#fff') + el(60, 83, 21, 17, C.cream, 2.1) + label +
@@ -95,7 +95,7 @@ const jar = (jam, jamD, cloth, clothD, label, fine) => {
     path('M44 26Q38 38 40 54M60 24L60 56M76 26Q82 38 80 54M28 38Q60 46 92 38', 'none', 3.4, 'opacity=".75"', clothD) + path('M27 43Q60 53 93 43', 'none', fine ? 6.5 : 4.4) + path('M27 43Q60 53 93 43', 'none', fine ? 4 : 2.2, '', fine ? C.blushD : C.butterD) +
     (fine ? bowBig(60, 47, C.blush, C.blushD, .8) + seal(89, 98) + tiny(44, 24) + tiny(75, 24) : '')
 }
-const cup = (tea, teaD, deco, body, bodyD, fine) =>
+export const cup = (tea, teaD, deco, body, bodyD, fine) =>
   el(60, 101, 44, 10, fine ? C.cream : body) + el(60, 99, 27, 5.5, bodyD, 1.6) + path('M90 58Q112 56 108 74Q104 88 84 86', 'none', 9.5) + path('M90 58Q112 56 108 74Q104 88 84 86', 'none', 4.6, '', body) +
   path('M20 50Q20 98 46 100L74 100Q100 98 100 50Z', body) + `<path d="M98 54Q96 96 60 99L74 99Q99 97 98 54Z" fill="${bodyD}"/>` + (fine ? path('M22 66Q60 82 98 66', 'none', 4, '', C.butterD) : '') +
   el(60, 50, 40, 13.5, C.cream) + el(60, 52, 33, 9.5, tea, 1.9) + `<path d="M30 53Q60 66 90 53Q80 61 60 61Q40 61 30 53Z" fill="${teaD}" opacity=".6"/>` + deco +

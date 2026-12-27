@@ -69,8 +69,8 @@ function cloth(id, c, trim, inner) {
 export const cloths = [cloth('plain', C.cream, C.peach, many(16, (i) => el(20 + i * 39.3, 24, 3, 3, C.peach, 0))),
   cloth('gingham', '#FFF6F2', C.blushD, many(32, (i) => `<rect x="${i * 20}" y="0" width="10" height="50" fill="${C.blushD}" opacity=".5"/>`) + many(3, (i) => `<rect x="0" y="${i * 18}" width="640" height="9" fill="${C.blushD}" opacity=".45"/>`)),
   cloth('lavender', '#DDD3EF', C.lavD, many(11, (i) => at(30 + i * 58, 34, lavender(0, 0, .42, 12))))]
-const wire = (n, f) => { let d = 'M4 8', o = ''; const s = 632 / n; for (let i = 0; i < n; i++) d += `Q${4 + s * (i + .5)} 34 ${4 + s * (i + 1)} 8`; for (let i = 0; i < n; i++) for (const k of [.22, .5, .78]) { const y = 8 + 2 * k * (1 - k) * 26; o += f(4 + s * (i + k), y, i * 3 + [.22, .5, .78].indexOf(k)) } return path(d, 'none', 2.4) + o }
-const bulbs = (id, n, f) => sprite(`lights_${id}`, 640, 60, wire(n, f), { rim: 1.4 })
+export const wire = (n, f) => { let d = 'M4 8', o = ''; const s = 632 / n; for (let i = 0; i < n; i++) d += `Q${4 + s * (i + .5)} 34 ${4 + s * (i + 1)} 8`; for (let i = 0; i < n; i++) for (const k of [.22, .5, .78]) { const y = 8 + 2 * k * (1 - k) * 26; o += f(4 + s * (i + k), y, i * 3 + [.22, .5, .78].indexOf(k)) } return path(d, 'none', 2.4) + o }
+export const bulbs = (id, n, f) => sprite(`lights_${id}`, 640, 60, wire(n, f), { rim: 1.4 })
 export const lights = [
   bulbs('plain', 5, (x, y) => el(x, y + 7, 5, 6, C.butter, 2)),
   bulbs('berry', 6, (x, y, i) => i % 2 ? path(`M${x - 11} ${y}L${x + 11} ${y}L${x} ${y + 21}Z`, i % 4 === 1 ? C.blush : C.sage, 2) : strawberry(x, y + 16, .5)),
@@ -84,7 +84,7 @@ export const signs = [
   sprite('sign_golden', 170, 66, path('M20 14Q85 -4 150 14Q168 33 150 52Q85 70 20 52Q2 33 20 14Z', C.butterD) + path('M28 19Q85 4 142 19Q156 33 142 47Q85 62 28 47Q14 33 28 19Z', '#FFF6DC', 2.2) + peony(52, 33, .56) + path(star(85, 33, 15, .5), C.butterD) + peony(118, 33, .56), {}),
   sprite('sign_honey', 170, 66, rect(6, 8, 158, 50, 14, C.woodD) + path('M12 16Q40 34 58 20Q74 8 92 26Q108 36 120 20Q140 10 158 18L158 12Q155 9 150 9L20 9Q12 10 12 16Z', '#F2BE5C', 2.2) + el(85, 40, 18, 14, '#F9DC8C') + path('M75 32L75 48M85 27L85 53M95 32L95 48', 'none', 4) + el(74, 26, 8, 5, C.cream, 1.900) + el(95, 26, 8, 5, C.cream, 1.9), {}),
 ]
-const ground = (id, b) => sprite(`ground_${id}`, 120, 120, b, { under: shadow(66, 108, 46, 9, .28) })
+export const ground = (id, b) => sprite(`ground_${id}`, 120, 120, b, { under: shadow(66, 108, 46, 9, .28) })
 export const grounds = [
   ground('basket', path('M26 56Q28 14 60 14Q92 14 94 56', 'none', 10) + path('M26 56Q28 14 60 14Q92 14 94 56', 'none', 5, '', C.wood) + strawberry(42, 50, .74, -12) + strawberry(80, 50, .74, 12) + strawberry(60, 44, .8) + path('M14 58L106 58L96 106Q60 114 24 106Z', C.wood) + path('M20 74L100 74M24 90L97 90M40 60L44 107M60 60L60 110M80 60L76 107', 'none', 2, 'opacity=".6"') + path('M10 56Q60 46 110 56L104 74Q94 66 84 76Q72 66 60 77Q48 66 36 76Q26 66 16 74Z', '#FBD9DC')),
   ground('planter', path('M86 72Q112 60 110 88Q108 98 90 96', 'none', 9.5) + path('M86 72Q112 60 110 88Q108 98 90 96', 'none', 4.500, '', '#BFDDCB') + path('M32 84L8 58L2 62', 'none', 11) + path('M32 84L8 58', 'none', 6, '', '#BFDDCB') + stem(48, 66, 40, 34, -3) + stem(74, 66, 82, 34, 3) + stem(60, 66, 60, 26) + leaf(56, 64, 28, 10, 210) + leaf(66, 64, 28, 10, -30) + tulip(38, 28, .72, -10) + tulip(83, 28, .72, 10) + daisy(60, 28, .85) + path('M28 62L92 62L88 108Q60 116 32 108Z', '#BFDDCB') + el(60, 62, 32, 7, '#8D6E63') + heart(60, 86, 9, C.cream, 0)),
@@ -93,7 +93,7 @@ export const grounds = [
   ground('mailbox', path('M54 74L54 110L66 110L66 74Z', C.wood) + path('M20 78L20 44Q20 20 46 20L82 20Q104 22 104 46L104 78Z', C.berry) + path('M20 78L20 44Q20 22 42 22Q64 22 64 44L64 78Z', '#C76478') + rect(30, 46, 24, 7, 3, C.ink, 0) + path('M84 40L84 10L104 16L86 24', C.butterD, 2.4) + daisy(20, 104, .52) + daisy(98, 104, .52) + rect(72, 50, 24, 17, 3, C.cream, 2) + path('M72 52L84 60L96 52', 'none', 1.800)),
 ]
 // ---------------- workbenches 116x120 ----------------
-const benchTop = path('M8 74L108 74L108 88L8 88Z', C.wood) + path('M16 88L20 112M100 88L96 112', 'none', 9.5) + path('M16 88L20 112M100 88L96 112', 'none', 4.6, '', C.woodD)
+export const benchTop = path('M8 74L108 74L108 88L8 88Z', C.wood) + path('M16 88L20 112M100 88L96 112', 'none', 9.5) + path('M16 88L20 112M100 88L96 112', 'none', 4.6, '', C.woodD)
 export const stations = [
   sprite('station_bench', 116, 120, benchTop + el(26, 62, 11, 11, C.blush) + el(26, 62, 4, 4, C.cream, 1.8) + path('M34 70Q46 78 56 72', 'none', 3.4, '', C.blushD) + path('M78 72L74 46L98 46L94 72Z', '#BFDDCB') + daisy(80, 38, .5) + tulip(94, 34, .5, 8) + path('M52 64L66 54M52 56L66 66', 'none', 3) + el(50, 68, 4, 4, C.butterD, 2), {}),
   sprite('station_bench_on', 116, 120, benchTop + path('M36 34L58 76L80 34Q58 46 36 34Z', C.sage) + daisy(42, 28, .62) + daisy(74, 28, .62) + daisy(58, 20, .72) + el(20, 64, 10, 10, C.blush) + path('M28 66Q44 74 54 62', 'none', 3.4, '', C.blushD) + bow(58, 60, .66) + path('M88 66L100 54M88 56L100 68', 'none', 3), {}),
