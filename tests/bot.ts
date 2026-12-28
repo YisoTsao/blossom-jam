@@ -4,9 +4,10 @@ import { LOTS } from '../src/core/town'
 import { playBlocks, playDrop } from './townbot'
 export const rand = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 /** A simple steady player: deliver, craft, harvest, plant what open orders need. One action every `step` ms. */
-export function playDay(g: Game, step = 1500, spare = true) {
+/** market: which of today's cards to take, by its place on the table. */
+export function playDay(g: Game, step = 1500, spare = true, market = 0) {
   let ticks = 0
-  if (g.s.phase === 'MORNING') g.openShop()
+  if (g.s.phase === 'MORNING') { const m = g.s.market; if (m) g.pickMarket(m.options[market % m.options.length]); g.openShop() }
   while (!g.dayFinished) {
     if (++ticks > 4000) throw new Error('stuck on day ' + g.s.day + JSON.stringify([g.s.orders, g.s.shelf, g.s.jobs, g.s.inventory, g.s.coins]))
     g.tick(step); g.spawnOrder(); act(g, ticks, spare)
@@ -29,7 +30,7 @@ function act(g: Game, ticks: number, spare: boolean) {
   for (const q of queue) for (const [k, n] of Object.entries(recipe(q).inputs)) need[k] = (need[k] ?? 0) + n
   for (const k in need) need[k] -= g.have(k) + s.plots.filter((p) => p.crop === k).length
   for (let i = 0; i < s.plotCount; i++) if (!s.plots[i].crop) {
-    const k = Object.keys(need).find((x) => need[x] > 0 && g.seedOpen(x)); if (k) { if (g.plant(i, k)) need[k]--; continue }
+    const k = Object.keys(need).find((x) => need[x] > 0 && g.seedOpen(x) && g.seedPrice(x) <= s.coins); if (k) { if (g.plant(i, k)) need[k]--; continue }
     const open = g.crops.filter((c) => g.seedOpen(c.id)); if (spare && s.coins > 60) g.plant(i, open[(i + ticks) % open.length].id)
   }
 }
@@ -42,7 +43,7 @@ export function playSeason(g: Game, plan: Plan, seasons = 1, max = 60, daily = t
   const start = g.s.coins
   while (g.s.town.season < from + seasons && r.days < max) {
     r.seconds += playDay(g); r.days++
-    if (!daily && g.s.town.daily) g.s.town.daily.have = 0
+    if (!daily) for (const q of g.s.town.tasks) q.goal = 1e9
     g.closeShop(); r.income += g.s.stats.income; r.seeds += g.s.stats.seeds; g.takeTip()
     const town = () => { for (const l of LOTS) if (!g.s.town.lots[l]) g.town.build(l) }
     if (plan === 'decor') { if (!g.s.town.lots.post) g.town.build('post'); if (!g.s.town.lots.fountain) g.town.build('fountain'); { const d = DECOR.find((x) => x.price > 0 && !g.s.decor.owned.includes(x.id) && x.price <= g.s.coins); if (d) g.chooseDecor(d.id) } } else town()

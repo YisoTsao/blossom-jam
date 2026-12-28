@@ -1,10 +1,14 @@
 // 前十分鐘：只用玩家看得到的操作，從第一次打開玩到第 2 天，再重新載入。
 import { launch, open, report, serve } from './lib.mjs'
 const s = await serve('dist'), b = await launch(), r = report(), lang = process.argv[2] ?? 'zh-TW', pre = lang.startsWith('zh') ? 'm2_zh_' : 'm2_en_'
-const g = await open(b, s.url, { locale: lang }), t0 = Date.now(), sec = () => ((Date.now() - t0) / 1000).toFixed(0) + ' 秒'
+const g = await open(b, s.url, { locale: lang, cards: true }), t0 = Date.now(), sec = () => ((Date.now() - t0) / 1000).toFixed(0) + ' 秒'
+const cards = []
 const NEED = { spring_posy: 'daisy', strawberry_jam: 'strawberry', new_day: 'tulip', celebrate: 'peony', letter: 'lavender' }
 /** 做一輪：能交就交，能做就做，其他時間種需要的作物。 */
-async function serveOne() {
+/** 說明卡可能剛好在點擊前跳出來，那一輪就先看卡片。 */
+const serveOne = () => serveNow().catch(async (e) => { if (!(await g.has('.guide'))) throw e })
+async function serveNow() {
+  if (await g.has('.guide')) { cards.push(await g.text('.guide h2')); await g.click('.guide .btn'); await g.wait(200) }
   const st = await g.state(), at = await g.eval(() => bj.core.s.orders.map((o, i) => (o && !o.gone ? bj.core.matches(i).length : 0))), i = at.findIndex((n) => n)
   if (i >= 0) { await g.tap(...g.guest(i)); await g.wait(250); if (await g.has('.opts button')) await g.click('.opts button'); await g.wait(500); return }
   const w = await g.eval(() => { const c = bj.core, o = c.s.orders.find((x) => x && !x.gone); if (!o) return null; const m = c.wants(o)[0]?.recipe ?? c.recipes.find((x) => o.mood && x.moods.includes(o.mood))?.id; return m && { id: m, can: c.canCraft(c.recipes.find((x) => x.id === m)), busy: Object.values(c.s.jobs).some((j) => j.length), miss: Object.entries(c.recipes.find((x) => x.id === m).inputs).find(([k, n]) => c.have(k) < n)?.[0] } })
@@ -38,8 +42,9 @@ try {
   for (let k = 0; k < 200 && (await g.state()).phase === 'SERVICE'; k++) await serveOne()
   await g.until(() => document.querySelector('[data-a=night]')); await g.wait(500); await g.shot(pre + '12_closing'); r.ok('第 1 天打烊', true, sec())
   await g.click('[data-a=tip]'); await g.wait(200); await g.click('[data-a=night]'); await g.wait(700); while (await g.has('.say')) { await g.shot(pre + '12b_story'); await g.click('.say ~ .row .btn'); await g.wait(500) } await g.shot(pre + '13_night'); await g.until(() => bj.core.s.day === 2 && document.querySelector('[data-a=start]')); await g.wait(500); await g.shot(pre + '14_morning')
-  await g.click('[data-a=start]'); await g.until(() => bj.core.s.phase === 'SERVICE'); await g.wait(1500); for (let k = 0; k < 12; k++) await serveOne(); await g.shot(pre + '15_day2')
+  await g.start(); await g.until(() => bj.core.s.phase === 'SERVICE'); await g.wait(1500); for (let k = 0; k < 12; k++) await serveOne(); await g.shot(pre + '15_day2')
   await g.wait(1500); const a = await g.state(); await g.page.reload(); await g.booted(); await g.wait(500); const z = await g.state()
   r.ok('重新載入後進度不變', z.day === 2 && z.coins === a.coins && z.town.letters.poppy && z.town.lots.post === 1, `第 ${z.day} 天、${z.coins} 金幣、${sec()}`)
+  r.ok('訂單說明卡每種只出現一次', cards.length > 0 && new Set(cards).size === cards.length, cards.join('、'))
 } catch (e) { r.ok('流程沒有中斷', false, String(e).slice(0, 300)); await g.shot(pre + 'error'); console.log((await g.state()).orders) }
 r.ok('主控台沒有錯誤', !g.errors.length, g.errors.join('\n')); await b.close(); s.close(); r.end()

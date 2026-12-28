@@ -26,11 +26,11 @@ export class Places {
     const signs = PLACES.map((id) => {
       const [x, y, w, h] = TOWN_POS[id], lot = LOTS.find((l) => l === id), n = lot ? T.lots[lot] : 1
       const [a, v] = id === 'shop' ? ['go', 'shop'] : id === 'board' ? ['open', 'board'] : n && id === 'kitchen' ? ['go', 'drop'] : n && id === 'greenhouse' ? ['go', 'blocks'] : ['lot', id]
-      const star = id === 'board' ? c.claimable : id === 'post' ? !!c.letter && n > 0 : id === 'fountain' ? c.canCelebrate : id === 'bakery' ? !!n && !!T.extra && !T.extra.done : false
+      const star = id === 'post' ? !!c.letter && n > 0 : id === 'fountain' ? c.canCelebrate : id === 'bakery' ? !!n && !!T.extra && !T.extra.done : false
       return `<button class="place ${n ? '' : 'old'} ${id === next ? 'next' : ''} ${id === 'shop' ? 'go' : ''}" data-a="${a}" data-v="${v}" style="left:${x + w * 0.12}px;top:${y + h * 0.12}px;width:${w * 0.76}px;height:${h * 0.88 + 26}px">${id === next && c.canBuild(next) || star ? `<i class="star">${icon('ui_star', 40)}</i>` : ''}<span class="sign">${id === 'shop' ? t('town.shop') : id === 'board' ? t('board.title') : t('lot.' + id)}${lot && !n && c.lockedBy(lot) ? icon('ui_lock', 20) : ''}</span></button>`
     }).join('')
     return this.pills() + `<div class="hud mid"><div class="pill day"><span>${t('town.year', { y: c.year, s: t('season.' + SEASONS[c.seasonIndex]) })}</span>${T.lots.fountain ? `<div class="bar" aria-label="${t('fest.ready', { s: '' })}"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><span>${Math.min(T.points, c.goal)}/${c.goal}</span>` : ''}</div></div>
-    <div class="hud right">${topButton('open', 'board', 'ui_check', t('tasks'), c.claimable)}${topButton('open', 'codex', 'ui_book', t('codex'))}${topButton('open', 'settings', 'ui_gear', t('settings'))}</div>${signs}<button class="btn shopback" data-a="go" data-v="shop">${icon('ui_decor', 36)}${t(this.core.s.phase === 'CLOSING' ? 'town.toclose' : 'town.toshop')}</button>`
+    <div class="hud right">${topButton('open', 'board', 'ui_check', t('tasks'))}${topButton('open', 'codex', 'ui_book', t('codex'))}${topButton('open', 'settings', 'ui_gear', t('settings'))}</div>${signs}<button class="btn shopback" data-a="go" data-v="shop">${icon('ui_decor', 36)}${t(this.core.s.phase === 'CLOSING' ? 'town.toclose' : 'town.toshop')}</button>`
   }
   /** Letter on the left, the bouquet in the middle, what it takes below, and one button to send it. */
   private desk() {

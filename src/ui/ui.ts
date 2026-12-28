@@ -4,6 +4,7 @@ import type { Sound } from '../audio'
 import { BAL, CROPS, RECIPES, crop, decorItem, recipe, sellPrice } from '../core/data'
 import type { Game } from '../core/game'
 import { TOWN, type LotId, type TownEvent } from '../core/town'
+import type { MarketId } from '../core/market'
 import type { GameEvent, Order, StationId } from '../core/types'
 import { productName, setLocale, t } from '../i18n'
 import { track, type Platform } from '../platform'
@@ -12,10 +13,10 @@ import type { Screen } from '../scenes/base'
 import type { ShopScene } from '../scenes/ShopScene'
 import type { SaveState } from '../store'
 import { esc, giving, list, needs, num } from './html'
-import { Panels } from './panels'
+import { Panels, marketIcon, taskIcon, taskText, type Guide } from './panels'
 import { Places, topButton } from './places'
 
-type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'intro' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'feast' | 'over' | 'sureRun' | 'rules' | 'merge'
+type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'intro' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'feast' | 'over' | 'sureRun' | 'rules' | 'merge' | 'guide'
 /** What main.ts does for the interface: scenes, storage and leaving. */
 export interface Host {
   load(s: Screen): Promise<unknown>; show(s: Screen): void; restart(g: 'drop' | 'blocks'): void; shaken(): void; blocksChanged(): void
@@ -23,7 +24,7 @@ export interface Host {
   save(): void; wipe(): void; motion(calm: boolean): void
 }
 /** The guest waits while these are open, and CrazyGames hears that play has stopped. */
-const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'dew', 'feast']
+const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'dew', 'feast', 'guide']
 const STAY: Overlay[] = ['closing', 'morning', 'night', 'over', 'feast', 'basket']
 
 /** HUD and panels in HTML, laid over the canvas in the same 1280x720 space. */
@@ -102,7 +103,7 @@ export class UI {
   private wanted() { return this.core.s.orders.flatMap((o) => (o ? this.core.wants(o).map((p) => p.recipe) : [])) }
 
   // ---- panels ----
-  open(o: Overlay) { this.closePop(); if (!this.stack.includes(o)) this.stack.push(o); this.renderLayer(); this.layer.querySelector<HTMLElement>('.panel .btn, .panel button')?.focus({ preventScroll: true }); this.play() }
+  open(o: Overlay) { this.closePop(); if (!this.stack.includes(o)) this.stack.push(o); this.renderLayer(); (this.layer.querySelector<HTMLElement>('.panel .foot>.btn') ?? this.layer.querySelector<HTMLElement>('.panel .btn, .panel button'))?.focus({ preventScroll: true }); this.play() }
   close() { this.stack.pop(); this.renderLayer(); this.host.save(); this.play() }
   /** One place decides whether real play is going on; the host site hears each change once. */
   play() {
@@ -130,8 +131,8 @@ export class UI {
   placeHud() { this.put('place', this.place, this.screen === 'shop' ? '' : this.places.hud(this.screen, this.party)); if (this.screen === 'desk') this.host.gift(this.places.gift) }
   private onTown(e: TownEvent) {
     switch (e.type) {
-      case 'opened': track('town_unlock'); setTimeout(() => { if (this.screen !== 'shop' || this.stack.length) return; this.toast(t('town.fresh'), 'ui_map'); this.pulse('[data-v=town]') }, 1800); break
-      case 'questDone': this.toast(t('quest.done'), 'ui_check'); break
+      case 'opened': track('town_unlock'); setTimeout(() => { if (this.screen !== 'shop' || this.stack.length) return; this.toast(t('town.fresh'), 'ui_map'); this.pulse('[data-v=town]') }, 1800); setTimeout(() => this.core.visit(), 5200); break
+      case 'taskDone': this.sound.dew(); this.toast(t('quest.done', { x: taskText(e.task), n: e.task.n }), { coins: 'ui_coin', petals: 'ui_petal', dew: 'ui_dew' }[e.task.pay]); break
       case 'built': {
         this.sound.fanfare(); track('repair', { id: e.lot, level: e.level }); this.stack = []; this.host.save(); this.host.built(e.lot)
         const say = e.level > 1 ? 'lot.better' : 'built.' + e.lot; this.toast(t(say), 'ui_star')
@@ -168,6 +169,7 @@ export class UI {
         if (this.core.dayFinished) this.dayEndsAt = performance.now() + (this.core.settings.reducedMotion ? 900 : 2000)
         setTimeout(() => this.host.save(), 0); break
       case 'story': this.panels.stories.push(e); break
+      case 'visit': track('visit', { step: e.step }); this.toast(t(e.dew ? 'visit.toastDew' : 'visit.toast', { s: e.step, n: e.coins, d: e.dew }), 'ui_coin'); setTimeout(() => this.host.save(), 0); break
       case 'sticker': this.toast(t('toast.sticker'), 'mood_' + e.mood); this.sound.fanfare(); break
       case 'blocked':
         this.sound.no(); if (e.reason === 'dew') break // the button that asked opens the help panel
@@ -177,7 +179,7 @@ export class UI {
       case 'phase':
         this.card = null; this.note(''); this.dayEndsAt = 0
         if (e.phase === 'CLOSING') { track('day_end', { day: s.day }); if (s.day === 1) this.platform.happytime(); this.sound.play('night'); this.sound.fanfare(); this.open('closing') }
-        if (e.phase === 'MORNING') { this.sound.play('day'); this.stack = []; this.open('morning') }
+        if (e.phase === 'MORNING') { this.sound.play('day'); this.stack = []; this.open('morning'); this.core.visit() }
         if (e.phase === 'SERVICE') { this.stack = []; this.renderPop(); this.renderLayer(); this.play(); if (e.restarted) this.toast(t('toast.restarted')) }
         setTimeout(() => this.host.save(), 0); break
       case 'decor': if (e.bought) { track('decor_bought', { id: e.id }); this.sound.deliver(true); if (this.core.completeTheme() && decorItem(e.id).theme === this.core.completeTheme()) this.toast(t('decor.setDone')) } else this.sound.tap(); this.host.save(); this.renderLayer(); break
@@ -253,7 +255,7 @@ export class UI {
       case 'lot': this.sound.tap(); this.note(''); this.panels.lot = v as LotId; this.stack = this.stack.filter((x) => x !== 'board'); if (this.screen === 'town') this.open('lot'); else void this.go('town').then(() => this.open('lot')); break
       case 'build': c.town.build(v as LotId); break
       case 'extra': c.town.fillExtra(); break
-      case 'claim': c.town.claim(); this.host.save(); this.renderLayer(); break
+      case 'market': if (c.pickMarket(v as MarketId)) { this.sound.tap(); this.renderLayer(); this.host.save() } break
       case 'gift': this.places.gift = v; this.sound.tap(); this.placeHud(); break
       case 'send': c.town.answer(v); break
       case 'prepare': { const need = Object.keys(recipe(v).inputs).find((k) => c.have(k) < recipe(v).inputs[k] && c.seedOpen(k)); if (need) this.seedId = need; this.drawer = 'seed'; void this.go('shop'); break }
@@ -266,7 +268,7 @@ export class UI {
       // the day
       case 'night': void this.goodnight(); break
       case 'skip': this.nightDone?.(); break
-      case 'start': this.sound.tap(); c.openShop(); break
+      case 'start': if (s.market?.day === s.day && !s.market.pick) { this.sound.no(); this.toast(t('market.first')); this.layer.querySelectorAll<HTMLElement>('.markets .tile').forEach((x) => this.shake(x)); break } this.sound.tap(); c.openShop(); break
       case 'tip': c.takeTip(); break
       case 'dew': this.spend(v as 'sprinkler' | 'tip' | 'basket'); break
       case 'basket': { const b = this.panels.basket; this.panels.basket = null; if (b) c.claimBasket(b, false); this.sound.fanfare(); this.close(); break }
@@ -315,13 +317,13 @@ export class UI {
   renderHud() {
     if (this.held && this.hud.contains(this.held.el)) { this.late = true; return }
     const c = this.core, s = c.s
-    if (!this.keys.frame) { this.keys.frame = '1'; this.hud.innerHTML = '<div class="hud left"></div><div class="hud mid"></div><div class="hud right"></div><div class="tools"></div><div class="tabs2"></div><div class="drawer"></div><div class="send"></div><div class="streak"></div><div class="save"></div>' }
-    const [res, day, btn, tools, tabs, drawer, send, , save] = [...this.hud.children] as HTMLElement[]
+    if (!this.keys.frame) { this.keys.frame = '1'; this.hud.innerHTML = '<div class="hud left"></div><div class="hud mid"></div><div class="hud right"></div><div class="tools"></div><div class="tabs2"></div><div class="drawer"></div><div class="send"></div><div class="streak"></div><div class="save"></div><div class="notes"></div>' }
+    const [res, day, btn, tools, tabs, drawer, send, , save, notes] = [...this.hud.children] as HTMLElement[]
     const now: Record<string, number> = { coin: s.coins, petal: s.town.petals, dew: s.dew }
     const pill = (k: string, tg = 'div', x = '') => `<${tg} ${x} class="pill ${this.shown[k] !== undefined && now[k] > this.shown[k] ? 'bump' : ''}">${icon('ui_' + k, 38)}<span>${num(now[k])}</span></${tg}>`
     if (!this.keys.res || Object.keys(now).some((k) => now[k] !== this.shown[k])) { this.put('res', res, pill('coin', 'div', `aria-label="${t('coins')} ${s.coins}"`) + (s.town.open ? pill('petal', 'div', `aria-label="${t('petals')} ${s.town.petals}"`) : '') + pill('dew', 'button', `data-a="dewhelp" data-v="" aria-label="${t('dew.how')}"`)); this.shown = now }
     this.put('day', day, `<div class="pill day"><span>${t('day', { n: s.day })}</span>${s.phase === 'SERVICE' ? `<span class="dots" aria-label="${s.ordersDone}/${c.total}">${Array.from({ length: c.total }, (_, i) => `<i class="${i < s.ordersDone ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>`)
-    this.put('btn', btn, (s.town.open ? topButton('go', 'town', 'ui_map', t('town'), c.town.waiting) + topButton('open', 'board', 'ui_check', t('tasks'), c.town.claimable) : '') + topButton('open', 'codex', 'ui_book', t('codex')) + topButton('open', 'decor', 'ui_decor', t('decor')) + topButton('open', 'settings', 'ui_gear', t('settings')))
+    this.put('btn', btn, (s.town.open ? topButton('go', 'town', 'ui_map', t('town'), c.town.waiting) + topButton('open', 'board', 'ui_check', t('tasks')) : '') + topButton('open', 'codex', 'ui_book', t('codex')) + topButton('open', 'decor', 'ui_decor', t('decor')) + topButton('open', 'settings', 'ui_gear', t('settings')))
     const plan = c.replantPlan()
     const tool = (a: string, ic: string, name: string, on = false, extra = '', off = false) => `<button class="tool ${on ? 'on' : ''} ${off ? 'off' : ''}" ${off ? 'aria-disabled="true"' : ''} data-a="${a}" data-v="" ${a === 'water' ? `aria-pressed="${on}"` : ''}>${icon(ic, 46)}<span>${name}</span>${extra}</button>`
     this.put('tools', tools, tool('harvest', 'ui_basket', t('tool.harvest')) + tool('water', 'prop_can', t('tool.water'), this.watering, `<i class="cost">${icon('ui_dew', 20)}${BAL.ripenDew}</i>`, !c.growing.length) + tool('again', 'ui_again', t('replant'), this.card?.kind === 'again', plan.items.length ? `<i class="cost ${plan.missed ? 'poor' : ''}">${icon('ui_coin', 20)}${plan.total}</i>` : '', !plan.items.length))
@@ -337,6 +339,9 @@ export class UI {
     // One small portrait per waiting guest, in the order they stand. The heart ones glow when there is something to choose from.
     const line = s.phase === 'SERVICE' && c.waiting ? `<div class="queueup" role="group" aria-label="${t('deliver.to')}">${s.orders.map((x, i) => (x ? `<button class="face ${i === to ? 'on' : ''} ${x.kind === 'mood' ? 'heart' + (s.shelf.some(Boolean) ? ' glows' : '') : c.matches(i).length ? 'can' : ''}" data-a="pickguest" data-v="${x.uid}" aria-pressed="${i === to}" aria-label="${t('deliver.pick', { who: t('cust.' + x.customer) })}">${icon(`cust_${x.customer}_idle`, 46)}${x.kind === 'mood' ? `<i>${icon('mood_' + x.mood, 26)}</i>` : c.matches(i).length ? `<i>${icon('ui_check', 24)}</i>` : ''}</button>` : '')).join('')}</div>` : ''
     this.put('send', send, `${line}<button class="btn deliver ${o ? 'ready' : ''}" data-a="deliver" data-v="" aria-label="${t('deliver')}${o ? ': ' + t('cust.' + o.customer) + (gift ? ', ' + productName(gift.recipe, gift.tier) : '') : ''}">${o ? `<span class="handto">${gift ? icon(`prod_${gift.recipe}_${gift.tier}`, 50) : icon('mood_' + o.mood, 46)}<em>›</em>${icon(`cust_${o.customer}_idle`, 54)}</span>` : icon('ui_basket', 50)}<span>${t(o?.kind === 'mood' ? 'deliver.choose' : 'deliver')}</span></button>`)
+    // Today at a glance: three tasks and the market. A tap opens the notice board; nothing here ever interrupts.
+    const mk = c.market
+    this.put('notes', notes, s.ordersDone || s.day > 1 ? `<button class="chips" data-a="open" data-v="board" aria-label="${t('board.daily')}: ${s.town.tasks.map((q) => `${taskText(q)} ${q.have}/${q.goal}`).join(', ')}">${s.town.tasks.map((q) => `<span class="${q.done ? 'done' : ''}">${icon(taskIcon[q.kind], 30)}${q.done ? icon('ui_check', 24) : `${q.have}/${q.goal}`}</span>`).join('')}</button>${mk ? `<div class="chips mkt" title="${t('market.' + mk)}" aria-label="${t('market.today', { x: t('market.' + mk) })}"><span>${icon(marketIcon(mk, c.town.seasonIndex), 30)}${mk === 'seeds' ? '−' : '+'}${BAL.market[mk] < 1 ? Math.round(BAL.market[mk] * 100) + '%' : BAL.market[mk]}</span></div>` : ''}` : '')
     this.put('save', save, this.saveState === 'failed' ? `<button class="pill warn" data-a="retry" data-v="">${t('save.failed')}</button>` : this.saveState === 'practice' ? `<div class="pill warn">${t('save.practice')}</div>` : '')
   }
   private renderPop() {
@@ -349,7 +354,7 @@ export class UI {
     if (k?.kind === 'again') { const p = c.replantPlan()
       h += `<div class="sell plan"><div class="patch">${s.plots.slice(0, s.plotCount).map((x, i) => { const it = p.items.find((y) => y.plot === i); return `<span class="${it ? (it.ok ? '' : 'no') : 'busy'}">${icon('item_' + (it?.crop ?? x.crop), 36)}${it ? `<b>${it.price}</b>` : ''}</span>` }).join('')}</div>
       <p>${t(p.missed ? 'plan.some' : 'plan.all', { a: p.planted, b: p.items.length, n: p.total - s.coins })}</p><button class="btn sm" data-a="again" data-v="go">${t('plan.go', { n: p.planted })}${icon('ui_coin', 26)}${num(p.cost)}</button></div>` }
-    if (k?.kind === 'shelf' && s.shelf[k.i]) { const p = s.shelf[k.i]!; h += `<div class="sell" style="left:${Math.min(1130, slotX(k.i))}px;top:${slotY(k.i) - 34}px"><span>${productName(p.recipe, p.tier)}</span>${p.tier === 2 ? `<button class="mini" data-a="split" data-v="">${icon('ui_merge', 26)}${t('split')}</button>` : ''}<button class="mini" data-a="sell" data-v="">${p.bound ? t('discard') : `${t('sell')} ${icon('ui_coin', 24)}${sellPrice(p.recipe, p.tier)}`}</button></div>` }
+    if (k?.kind === 'shelf' && s.shelf[k.i]) { const p = s.shelf[k.i]!; h += `<div class="sell" style="left:${Math.min(1130, slotX(k.i))}px;top:${slotY(k.i) - 34}px"><span class="fr">${productName(p.recipe, p.tier)}<small>${((f) => t(f === 1 ? 'fresh.full' : f > 0 ? 'fresh.some' : 'fresh.none', { n: Math.max(1, Math.round(f * 100)) }))(c.freshness(p).tip)}</small></span>${p.tier === 2 ? `<button class="mini" data-a="split" data-v="">${icon('ui_merge', 26)}${t('split')}</button>` : ''}<button class="mini" data-a="sell" data-v="">${p.bound ? t('discard') : `${t('sell')} ${icon('ui_coin', 24)}${sellPrice(p.recipe, p.tier)}`}</button></div>` }
     if (k?.kind === 'station') { const jobs = s.jobs[k.st!], x = stationX[k.st!]
       h += `<div class="sell queue" style="left:${x}px;top:${jobPos(k.st!).y - 36}px">${jobs.map((j, i) => { const st = c.jobState(j); return `<span>${icon(`prod_${j.recipe}_1`, 44)}<em>${t('job.' + st)}</em>${st === 'queued' ? `<button class="mini" data-a="cancel" data-v="${i}" aria-label="${t('cancel')}">×</button>` : ''}</span>` }).join('')}</div>` }
     if (k?.kind === 'guest' && s.orders[k.i]) h += this.guestCard(k.i, !!k.hint)
@@ -374,7 +379,7 @@ export class UI {
     this.el.classList.toggle('calm', this.core.settings.reducedMotion); this.el.classList.toggle('asleep', top === 'night')
     if (!top) { this.keys.layer = ''; this.layer.innerHTML = ''; return }
     const old = this.layer.querySelector('.scroll')?.scrollTop ?? 0, same = this.keys.layer === top, game = this.screen as 'drop' | 'blocks'
-    const html = { codex: () => p.codex(), decor: () => p.decor(), settings: () => p.settings(this.core.canRestart && this.screen === 'shop'), closing: () => p.closing(), morning: () => p.morning(), story: () => p.story(), intro: () => p.intro(), basket: () => p.basketPanel(), dew: () => p.dewPanel(), sureReset: () => p.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => p.sure('sure.day', t('sure.dayDesc'), 'restart', 'sure.dayYes'), lot: () => p.lotPanel(), board: () => p.board(), festival: () => p.festival(), feast: () => p.feastPanel(), over: () => p.over(game), rules: () => p.rules(game), sureRun: () => p.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => p.night(), merge: () => p.merge(this.pair?.[0] ?? 0) }[top]()
+    const html = { codex: () => p.codex(), decor: () => p.decor(), settings: () => p.settings(this.core.canRestart && this.screen === 'shop'), closing: () => p.closing(), morning: () => p.morning(), story: () => p.story(), intro: () => p.intro(), basket: () => p.basketPanel(), dew: () => p.dewPanel(), sureReset: () => p.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => p.sure('sure.day', t('sure.dayDesc'), 'restart', 'sure.dayYes'), lot: () => p.lotPanel(), board: () => p.board(), festival: () => p.festival(), feast: () => p.feastPanel(), over: () => p.over(game), rules: () => p.rules(game), sureRun: () => p.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => p.night(), merge: () => p.merge(this.pair?.[0] ?? 0), guide: () => p.guidePanel() }[top]()
     const f = same ? (document.activeElement as HTMLElement | null) : null, sel = f && this.layer.contains(f) && f.dataset.a ? `[data-a="${f.dataset.a}"][data-v="${f.dataset.v ?? ''}"]` : ''
     this.layer.innerHTML = html; this.keys.layer = top
     if (same) { const q = this.layer.querySelector<HTMLElement>('.panel'); if (q) q.style.animation = 'none'; const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = old; if (sel) this.layer.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }) }
@@ -386,6 +391,7 @@ export class UI {
     if (this.dayEndsAt && now > this.dayEndsAt && !this.stack.length && this.screen === 'shop' && !this.moving) { this.dayEndsAt = 0; this.core.closeShop() }
     // Growing and patience change without any event, so the buttons that depend on them are checked here.
     if (s.phase === 'SERVICE' && this.screen === 'shop' && now > this.pulseAt) { this.pulseAt = now + 200; const to = this.receiver(), n = this.core.growing.length, key = `${n}/${s.orders[to]?.uid ?? -1}/${s.plots.filter((p) => p.crop).length}`; if (key !== this.pulseKey) { this.pulseKey = key; if (this.watering && !n) this.setWater(false); else { this.renderHud(); if (this.watering) this.renderPop() } } }
+    if (now > this.guideAt) { this.guideAt = now + 250; this.explain() }
     const cb = this.core.combo, bar = this.hud.children[7] as HTMLElement
     this.put('streak', bar, cb.n && s.phase === 'SERVICE' ? `<div class="pill"><span>${t('combo.next', { n: cb.n, m: cb.mult.toFixed(1) })}</span><div class="bar"><i style="width:${Math.ceil(cb.left / BAL.comboSec * 20) * 5}%"></i></div></div>` : '')
     const step = this.moving || this.party || this.stack.length || this.card || this.lock ? null : this.lesson()
@@ -397,6 +403,13 @@ export class UI {
     if (!this.hand.innerHTML) this.hand.innerHTML = icon('ui_hand', 86)
     const k = (idle / 1900) % 1, e = k < 0.12 ? 0 : k > 0.82 ? 1 : (1 - Math.cos(((k - 0.12) / 0.7) * Math.PI)) / 2, [a, b] = [path[0], path[1] ?? path[0]], tap = this.core.settings.reducedMotion ? 0 : path.length === 1 ? Math.abs(Math.sin(k * Math.PI * 2)) * 12 : 0, low = a[1] > 560
     this.hand.style.transform = `translate(${a[0] + (b[0] - a[0]) * e - (low ? 48 : 28)}px,${a[1] + (b[1] - a[1]) * e + (low ? -104 - tap : tap - 4)}px) rotate(${low ? 180 : 0}deg)`
+  }
+  private guideAt = 0
+  /** The first order of each kind explains itself, once per save, and never in the middle of a swipe. */
+  private explain() {
+    const c = this.core, s = c.s; if (this.screen !== 'shop' || s.phase !== 'SERVICE' || this.stack.length || this.card || this.lock || this.moving || this.held || this.scene.busy) return
+    const o = s.orders.find((x) => x && !x.first && s.guest - (x.arrivedAt ?? 0) > 900 && !c.save.seen.includes(x.wish ? 'wish' : x.kind)); if (!o) return
+    const k: Guide = o.wish ? 'wish' : o.kind; c.meet(k); this.panels.guide = k; this.sound.tap(); this.open('guide'); this.host.save()
   }
   /** Onto the shelf, then to the guest. The shelf keeps its line a moment longer than the gift needs to land. */
   private handOver(who: number): { path?: [number, number][]; text: string; at: [number, number] } | null {

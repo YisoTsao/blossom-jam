@@ -1,4 +1,5 @@
 import type { PetalSource, TownState } from './town'
+import type { MarketId } from './market'
 export type Mood = 'cheer' | 'thanks' | 'blessing' | 'love' | 'calm' | 'miss'
 export type StationId = 'bench' | 'pot' | 'tea'
 export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground' | 'mat'
@@ -11,7 +12,9 @@ export interface Customer { id: string; moods: Mood[]; gift?: string; accept?: s
 /** plantedAt and Job.at are play time (RunState.time), so nothing grows while the game is in the background. */
 export interface Plot { crop: string | null; plantedAt: number; growMs: number; last: string | null }
 /** bound: made from emergency flowers, so it can be given away but never sold. */
-export interface Product { recipe: string; tier: 1 | 2; bound?: boolean }
+export interface Product { recipe: string; tier: 1 | 2; bound?: boolean
+  /** Guest time when it reached the shelf. Freshness only changes the tip, never the price, and nothing is ever thrown away. */
+  at?: number }
 export interface Job { recipe: string; at: number; ms: number; bound?: boolean }
 export interface Order {
   uid: number; customer: string
@@ -21,13 +24,19 @@ export interface Order {
   arrivedAt?: number
   items?: string[]; got?: boolean[]
   recipe?: string; mood?: Mood; line?: number; wish?: boolean
+  /** The least fresh part handed over so far, for orders that come in two parts. */
+  fresh?: number
   /** The very first order never runs a patience clock and always pays the same. */
   first?: boolean
 }
-export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number }
+export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number }
 /** Every reason coins can move. base to combo are the parts of one payment; before is what an older save could not explain. */
-export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair'
+export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'task' | 'visit'
 export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number
+  /** What the guests paid, counted only as far as each gift was still fresh. The tip jar is a share of this. */
+  jar: number
+  /** Coins the seed market saved. */
+  saved: number
   /** Coins when the day began. from plus everything in coins is always the purse. */
   from: number; coins: Partial<Record<CoinSource, number>>
   petal: Partial<Record<PetalSource | 'before', number>>
@@ -75,11 +84,13 @@ export interface RunState {
   tutorial: number
   /** What the player last chose to plant by hand. New plots start with it. */
   lastSeed: string | null
+  /** Today's market. Dealt in the morning; the choice is final once the shop opens. */
+  market: { day: number; options: MarketId[]; pick: MarketId | null } | null
   town: TownState
 }
-export interface SaveV5 {
+export interface SaveV6 {
   revision: number
-  version: 5
+  version: 6
   savedAt: number
   /** Last moment the player was here, by the wall clock. Never moves backwards. */
   seenAt: number
@@ -89,6 +100,10 @@ export interface SaveV5 {
   settings: Settings
   /** Real-world rewards that a restart must neither remove nor hand out again. */
   externalClaims: string[]
+  /** Cards that show themselves once, such as the first order of a kind. Not part of the day, so a restart never repeats them. */
+  seen: string[]
+  /** Real days in a row. day is a calendar day number, step the reward reached; a gap keeps the step. */
+  visit: { day: number; step: number }
   /** What older versions knew and this one does not use, kept word for word. */
   legacy: { from?: number; stations?: StationId[]; lots?: Record<string, number>; seasons?: number; unknown?: Record<string, unknown> }
 }
@@ -112,6 +127,7 @@ export type GameEvent =
   | { type: 'merged'; from: number; to: number; recipe: string }
   | { type: 'split'; from: number; to: number; recipe: string }
   | { type: 'sold'; shelf: number; coins: number }
+  | { type: 'visit'; step: number; coins: number; dew: number }
   | { type: 'story'; customer: string; step: number; gift?: string }
   | { type: 'sticker'; mood: Mood }
   | { type: 'phase'; phase: Phase; restarted?: boolean }

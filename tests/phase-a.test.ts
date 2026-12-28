@@ -41,7 +41,7 @@ describe('A-4 the evening list adds up', () => {
       for (let d = 1; d <= 9; d++) {
         const start = g.s.coins; expect(g.s.stats.from).toBe(start); playDay(g); expect(adds(g)).toBe(g.s.coins); g.closeShop(); if (d % 2) g.takeTip(); else g.doubleTip()
         g.buy('plots'); g.chooseDecor('mat_blossom'); g.town.build('post'); g.town.build('fountain'); const l = g.town.letter; if (l) g.town.answer(l.accept[0]); if (g.s.shelf[0]) g.sellShelf(0)
-        const st = g.s.stats; expect(purseChange(st)).toBe(g.s.coins - start); expect(purseChange(st, ['base', 'town', 'patience', 'combo'])).toBe(st.orders); expect(purseChange(st, ['tip'])).toBe(Math.floor(st.orders * 0.2) * (st.tipDoubled ? 2 : 1))
+        const st = g.s.stats; expect(purseChange(st)).toBe(g.s.coins - start); expect(purseChange(st, ['base', 'town', 'market', 'patience', 'combo'])).toBe(st.orders); expect(purseChange(st, ['tip'])).toBe(Math.floor(st.orders * 0.2) * (st.tipDoubled ? 2 : 1))
         expect(FRIENDS.reduce((a, x) => a + (st.guests[x.id] ?? 0), 0)).toBe(st.hearts); expect(Object.values(st.petal).reduce((a, b) => a + b, 0)).toBe(st.petals); g.nextDay()
       } }
   })
@@ -53,13 +53,16 @@ describe('A-5 who gets the gift', () => {
   it('the least patient guest first, never a mood order', () => { const { g } = three(); expect(g.nextGuest()).toBe(2) })
   it('or the one the player picked, while they can be served', () => { const { g, s } = three(); expect(g.nextGuest(2)).toBe(1); s.orders[1]!.recipe = 'celebrate'; expect(g.nextGuest(2)).toBe(2); s.shelf[0] = null; expect(g.nextGuest(2)).toBe(-1) })
 })
-describe('saves from version 4', () => {
-  for (const name of ['v4-day3-closing', 'v4-day4-service']) it(name, () => {
+describe('saves from version 4 and 5', () => {
+  for (const name of ['v4-day3-closing', 'v4-day4-service', 'v5-day5-service', 'v5-day7-morning', 'v5-day8-closing']) it(name, () => {
     const text = readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'), old = JSON.parse(text), p = parseSave(text, 2e12); if (p.state !== 'ok') throw new Error(p.state); const r = p.save.run
-    expect(p.from).toBe(4); expect(p.save.version).toBe(5); expect(p.save.settings).toEqual(old.settings); expect(p.save.legacy).toEqual(old.legacy); expect(r.tutorial).toBe(9)
-    for (const k of ['coins', 'hearts', 'dew', 'day', 'phase', 'plotCount', 'shelfOpen', 'work', 'plots', 'inventory', 'shelf', 'jobs', 'orders', 'friendship', 'decor', 'codex', 'stickers', 'town', 'paid'] as const) expect(r[k], k).toEqual(old.run[k])
-    const g = new Game(p.save, { now: () => 2e12, today: () => 'd' }); expect(adds(g)).toBe(old.run.coins); expect(g.s.stats.from).toBeGreaterThanOrEqual(0); expect(parseSave(JSON.stringify(p.save), 2e12)).toMatchObject({ state: 'ok', from: 5, save: p.save })
+    expect(p.from).toBe(old.version); expect(p.save.version).toBe(6); expect(p.save.settings).toEqual(old.settings); expect(p.save.legacy).toEqual(old.legacy); expect(r.tutorial).toBe(9)
+    for (const k of ['coins', 'hearts', 'dew', 'day', 'phase', 'plotCount', 'shelfOpen', 'work', 'plots', 'jobs', 'orders', 'friendship', 'decor', 'codex', 'stickers', 'paid'] as const) expect(r[k], k).toEqual(old.run[k])
+    expect(r.inventory).toEqual(Object.fromEntries(Object.entries(old.run.inventory).filter(([, n]) => n)))
+    const q = old.run.town.daily, late = q && !q.done && q.have >= q.goal && old.run.phase !== 'CLOSING' ? q.petals : 0; expect(r.shelf.map((x) => x && { recipe: x.recipe, tier: x.tier })).toEqual(old.run.shelf.map((x: { recipe: string; tier: number } | null) => x && { recipe: x.recipe, tier: x.tier }))
+    for (const k of ['open', 'season', 'lots', 'letters', 'letterDay', 'extra', 'best', 'total', 'runs'] as const) expect(r.town[k], k).toEqual(old.run.town[k]); expect([r.town.petals, r.town.points]).toEqual([old.run.town.petals + late, old.run.town.points + late])
+    const g = new Game(p.save, { now: () => 2e12, today: () => 'd' }); expect(adds(g)).toBe(old.run.coins); expect(g.s.stats.from).toBeGreaterThanOrEqual(0); expect(parseSave(JSON.stringify(p.save), 2e12)).toMatchObject({ state: 'ok', from: 6, save: p.save })
     if (r.phase === 'CLOSING') g.nextDay(); for (let i = 0; i < 3; i++) { playDay(g); g.closeShop(); expect(adds(g)).toBe(g.s.coins); g.nextDay() }
-    const data = new Map([[KEY, text]]), disk: Storage = { read: (k): Read => ({ ok: true, value: data.get(k) ?? null }), write: (k, v) => { data.set(k, v); return true } }; const st = new Store(disk, () => 2e12), l = st.load(); expect(st.save(l.save!)).toBe(true); expect(data.get(KEY + '-from4')).toBe(text)
+    const data = new Map([[KEY, text]]), disk: Storage = { read: (k): Read => ({ ok: true, value: data.get(k) ?? null }), write: (k, v) => { data.set(k, v); return true } }; const st = new Store(disk, () => 2e12), l = st.load(); expect(st.save(l.save!)).toBe(true); expect(data.get(KEY + '-from' + old.version)).toBe(text)
   })
 })

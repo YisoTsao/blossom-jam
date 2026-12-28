@@ -38,7 +38,7 @@ const jobs = [
     await g.wait(500); await g.shot('m3_blocks'); r.ok('花磚能放上花圃', placed > 3, placed + ' 塊'); const ds = await g.state(); r.ok('分數隨放置增加', ds.town.runs.blocks.score > 0, ds.town.runs.blocks.score + ' 分')
   }),
   () => part('任務', async (g) => {
-    await start(g, "T.daily={kind:'harvest',goal:2,have:0,petals:4,done:false}; s.plots.slice(0,4).forEach(p=>{p.crop='daisy';p.plantedAt=-1e6;p.last='daisy'})"); await g.wait(300); await g.click('[data-a=harvest]'); await g.wait(500); await g.click('.top[data-v=board]'); await g.wait(400); await g.shot('m3_tasks'); const p = (await g.state()).town.petals; await g.click('[data-a=claim]'); await g.wait(300); r.ok('每日任務領一次花瓣', (await g.state()).town.petals === p + 4 && !(await g.has('[data-a=claim]')))
+    await start(g, "T.tasks=[{kind:'harvest',goal:2,have:0,pay:'petals',n:4},{kind:'mood',goal:1,have:0,pay:'coins',n:20},{kind:'combo',goal:3,have:1,pay:'dew',n:1}]; s.plots.slice(0,4).forEach(p=>{p.crop='daisy';p.plantedAt=-1e6;p.last='daisy'})"); await g.wait(300); const p = (await g.state()).town.petals; await g.click('[data-a=harvest]'); await g.wait(500); r.ok('每日任務完成就入帳，不開視窗', (await g.state()).town.petals === p + 4 && !(await g.has('.veil'))); await g.click('.top[data-v=board]'); await g.wait(400); await g.shot('m3_tasks')
     await g.page.keyboard.press('Escape'); await g.click('[data-v=decor]'); await g.click('[data-v="decor.lights"]'); const c = (await g.state()).coins; await g.click('.tile[data-v]:not(.on)'); await g.wait(200); r.ok('先預覽不扣款', (await g.state()).coins === c); await g.click('.preview [data-a=decor]'); await g.wait(300); r.ok('確認後才扣款並換上', (await g.state()).coins < c); await g.shot('m3_decor')
   }),
 ]

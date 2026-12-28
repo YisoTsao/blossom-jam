@@ -17,6 +17,7 @@
     "e2e:town": "bun tests/town.mjs",
     "e2e:sdk": "bun tests/sdk.mjs",
     "phase-a": "bun tests/phase-a.mjs",
+    "phase-b": "bun tests/phase-b.mjs",
     "shots": "bun tests/shots.mjs"
   },
   "dependencies": {

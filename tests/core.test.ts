@@ -26,7 +26,7 @@ describe('Q01 first minute', () => {
   it('six daisies, one posy, 16 coins, four daisies left, one dewdrop', () => {
     const { g } = make(); g.spawnOrder(); expect(g.s.orders[1]).toMatchObject({ kind: 'item', recipe: 'spring_posy', first: true })
     for (let i = 0; i < 6; i++) expect(g.harvest(i, i + 1)).toBe(true)
-    expect(g.craft('spring_posy')).toBe(true); g.tick(2000); expect(g.s.shelf[0]).toEqual(posy())
+    expect(g.craft('spring_posy')).toBe(true); g.tick(2000); expect(g.s.shelf[0]).toMatchObject(posy())
     const before = g.s.coins; expect(g.deliver(1, 0)).toBe(true)
     expect([g.s.coins - before, g.s.inventory.daisy, g.s.dew]).toEqual([16, 4, 1])
   })

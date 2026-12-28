@@ -27,16 +27,16 @@ class CustomerView {
     sc.tweens.add({ targets: this.bubble, scale: 1, delay: sc.calm ? 0 : 700, duration: sc.calm ? 1 : 260, ease: 'Back.Out' })
   }
   private pose(p: string) { this.body.setFlipX(false); this.sc.frame(this.body, `cust_${this.order.customer}_${p}`); this.body.setOrigin(0.5, 1) }
-  /** Icons first: what, how many, and how patient. Words come when the guest is tapped. */
+  /** What, how many, and how patient. Each kind has its own paper, and every gift carries its short name, so two bouquets never look the same. */
   private makeBubble(x: number) {
-    const sc = this.sc, o = this.order, w = 116, h = 72, g = sc.add.graphics(), list: Phaser.GameObjects.GameObject[] = [g]
+    const sc = this.sc, o = this.order, w = 118, h = 74, g = sc.add.graphics(), list: Phaser.GameObjects.GameObject[] = [g]
     const box = (grow: number, col: number) => { g.fillStyle(col).fillRoundedRect(-w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, 24 + grow).fillTriangle(-10 - grow, h / 2 - 1, 10 + grow, h / 2 - 1, 0, h / 2 + 11 + grow * 1.5) }
-    g.fillStyle(0x8a5a5e, 0.16).fillRoundedRect(-w / 2 + 3, -h / 2 + 6, w, h, 24); box(2.4, 0x715b52); box(0, o.wish ? 0xfff3cf : 0xfff9f0)
-    const text = (tx: number, ty: number, s: string, size = 25) => list.push(sc.label(tx, ty, s, 90, size, 1))
-    if (o.kind === 'item') { list.push(sc.img(-22, -9, `prod_${o.recipe}_1`, 0.52)); text(29, -2, '×1') }
-    else if (o.kind === 'gift') { const n = o.got!.filter(Boolean).length; list.push(sc.img(-22, -4, `prod_${o.recipe}_${n ? 1 : 2}`, 0.52)); text(30, -2, n ? '×1' : '×2') }
-    else if (o.kind === 'big') o.items!.forEach((r, i) => { const px = i ? 27 : -27; list.push(sc.img(px, -3, `prod_${r}_1`, 0.46).setAlpha(o.got![i] ? 0.35 : 1)); if (o.got![i]) list.push(sc.img(px + 12, 10, 'ui_check', 0.46)) })
-    else { list.push(sc.img(-22, -4, 'mood_' + o.mood, 0.74)); text(24, -2, '…?', 26) }
+    g.fillStyle(0x8a5a5e, 0.16).fillRoundedRect(-w / 2 + 3, -h / 2 + 6, w, h, 24); box(2.4, 0x715b52); box(0, o.wish ? 0xfff3cf : { item: 0xfff9f0, mood: 0xffe9ee, big: 0xeef5e8, gift: 0xf0eafa }[o.kind])
+    const text = (tx: number, ty: number, s: string, width: number, size: number, lines: number) => list.push(sc.label(tx, ty, s, width, size, lines))
+    if (o.kind === 'item') { list.push(sc.img(-34, -10, `prod_${o.recipe}_1`, 0.4)); text(25, -11, t('short.' + o.recipe), 66, 21, 2) }
+    else if (o.kind === 'gift') { const n = o.got!.filter(Boolean).length; list.push(sc.img(-32, -11, `prod_${o.recipe}_${n ? 1 : 2}`, 0.44)); text(26, -13, t('short.' + o.recipe), 64, 21, 2); text(-10, 8, n ? '×1' : '×2', 40, 21, 1) }
+    else if (o.kind === 'big') o.items!.forEach((r, i) => { const y = i ? 3 : -22, got = o.got![i]; list.push(sc.img(-42, y, got ? 'ui_check' : `prod_${r}_1`, got ? 0.42 : 0.25)); const n = sc.label(14, y, t('short.' + r), 84, 19, 1); if (got) n.setAlpha(0.45); list.push(n) })
+    else { list.push(sc.img(-28, -8, 'mood_' + o.mood, 0.66)); text(24, -9, t('mood.' + o.mood), 66, 23, 1) }
     if (o.wish) list.push(sc.img(w / 2 - 8, -h / 2 + 4, 'ui_star', 0.52))
     this.hearts = [0, 1].map((i) => { const px = (o.first ? -11 : -33) + i * 21, back = sc.img(px, h / 2 - 9, 'ui_heart', 0.3).setAlpha(0.2), front = sc.img(px, h / 2 - 9, 'ui_heart', 0.3); if (o.first) { back.setVisible(false); front.setVisible(false) } list.push(back, front); return front })
     this.percent = null; if (!o.first) { this.percent = sc.label(26, h / 2 - 9, '100%', 70, 21, 1); list.push(this.percent) }
@@ -65,7 +65,7 @@ export class ShopScene extends PlaceScene {
   private decor: Record<string, Img | null> = {}; private critter: Img | null = null
   private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = 176
   private tint!: Phaser.GameObjects.Rectangle; private bulbs: Img[] = []; private flies: Img[] = []; private tone: Tone = 'service'
-  private sel = -1; private marks!: Phaser.GameObjects.Graphics
+  private sel = -1; private marks!: Phaser.GameObjects.Graphics; private rings!: Phaser.GameObjects.Graphics; private ringAt = 0
   private drag: { shelf: number; img: Img; moved: boolean; x: number; y: number } | null = null
   private swipe: { mode: 'harvest' | 'plant' | null; combo: number; x: number; y: number; x0: number; y0: number; seen: Set<number>; broke?: boolean } | null = null
   private press: { kind: 'cust' | 'station'; i: number; st?: StationId; x: number; y: number } | null = null
@@ -74,7 +74,7 @@ export class ShopScene extends PlaceScene {
 
   label(x: number, y: number, text: string, width: number, size: number, maxLines: number) {
     let lines: string[] = [], px = size
-    for (; px >= 18; px -= 1) { lines = this.wrap(text, width, px); if (lines.length <= maxLines) break }
+    for (; px >= 18; px -= 1) { lines = this.wrap(text, width, px); if (lines.length <= maxLines && lines.every((l) => this.measure.measureText(l).width <= width)) break }
     return this.add.text(x, y, lines.join('\n'), { fontFamily: 'Fredoka, Huninn, sans-serif', fontSize: px + 'px', fontStyle: '600', color: INK, align: 'center' }).setOrigin(0.5).setResolution(Math.max(this.k, 1.5))
   }
   private measure = document.createElement('canvas').getContext('2d')!
@@ -108,6 +108,7 @@ export class ShopScene extends PlaceScene {
     for (let i = 0; i < BAL.shelfSlots; i++) this.locks.push(this.img(slotX(i), slotY(i) - 2, 'slot_locked', 0.76).setDepth(D.shelf))
     this.img(1062, 534, 'rope', 1).setDepth(D.rope)
     this.marks = this.add.graphics().setDepth(D.shelf + 2)
+    this.rings = this.add.graphics().setDepth(D.shelf + 1.5)
     this.tint = this.add.rectangle(0, 0, W, H, 0xffffff, 0).setOrigin(0).setDepth(D.tint).setBlendMode(Phaser.BlendModes.MULTIPLY)
     for (let i = 0; i < 7; i++) this.bulbs.push(this.img(890 + i * 60, 202, 'fx_glow', 0.8).setTint(0xffd68a).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
     for (let i = 0; i < 12; i++) this.flies.push(this.img(Math.random() * W, 180 + Math.random() * 380, 'fx_glow', 0.14 + Math.random() * 0.1).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
@@ -157,6 +158,15 @@ export class ShopScene extends PlaceScene {
     })
     if (this.sel >= 0 && !this.core.s.shelf[this.sel]) this.select(-1)
     this.drawMarks()
+  }
+  /** A small ring by each gift: green while it earns the full tip, then honey while the tip fades, then gone. */
+  private drawRings() {
+    const g = this.rings; g.clear()
+    this.core.s.shelf.forEach((p, i) => {
+      const im = this.shelf[i]; if (!p || !im || this.tweens.isTweening(im) || this.drag?.shelf === i && this.drag.moved) return
+      const f = this.core.freshness(p), x = slotX(i) + 29, y = slotY(i) - 17, k = f.left > 0 ? f.left / f.full : f.tip; if (!k) return
+      g.fillStyle(0xfff9f0, 1).fillCircle(x, y, 10.5).lineStyle(2, 0x715b52, 0.55).strokeCircle(x, y, 10.5).fillStyle(f.left > 0 ? 0x7c9f7c : 0xe5b04f, 1).slice(x, y, 8.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(0.9999, k)).fillPath()
+    })
   }
   syncDecor() {
     const eq = this.core.s.decor.equipped
@@ -291,6 +301,8 @@ export class ShopScene extends PlaceScene {
   }
   shakeGuest(c: number) { this.cust[c]?.shake() }
   get swiping() { return !!this.swipe }
+  /** A finger is in the middle of something. */
+  get busy() { return !!(this.swipe || this.drag || this.press) }
   select(i: number) { if (i === this.sel && i < 0) return; this.sel = i; this.d.ui.shelfMenu(i >= 0 ? i : null); this.drawMarks() }
   /** Outlines the chosen slot, plus every place it can go. */
   private drawMarks(from = this.sel, over = -1, cust = -1) {
@@ -305,7 +317,7 @@ export class ShopScene extends PlaceScene {
   update(time: number, ms: number) {
     super.update(time, ms)
     const dt = Math.min(0.05, ms / 1000), now = time / 1000, calm = this.calm, core = this.core
-    this.syncPlots()
+    this.syncPlots(); if (time > this.ringAt) { this.ringAt = time + 150; this.drawRings() }
     this.plots.forEach((p, i) => {
       if (!p.crop.visible) return
       p.crop.setRotation(calm ? 0 : Math.sin(now * 2.2 + i * 1.7) * 0.025)

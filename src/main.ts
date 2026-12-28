@@ -4,7 +4,7 @@ import { Sound } from './audio'
 import { clock } from './clock'
 import { Game } from './core/game'
 import { newGame } from './core/save'
-import type { SaveV5 } from './core/types'
+import type { SaveV6 } from './core/types'
 import { pickLocale, setLocale, t } from './i18n'
 import { analytics, createPlatform, track } from './platform'
 import { BlocksScene } from './scenes/BlocksScene'
@@ -20,11 +20,11 @@ import { UI } from './ui/ui'
 
 const $ = (id: string) => document.getElementById(id)!
 const when = (ms: number) => new Date(ms).toLocaleString(document.documentElement.lang === 'zh-Hant' ? 'zh-TW' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const card = (title: string, s: SaveV5) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
+const card = (title: string, s: SaveV6) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
 const freeze = () => new Promise<never>(() => {})
 
 /** Finds the player's save. Anything other than "there is none" asks before going on. */
-async function openSave(store: Store): Promise<{ save: SaveV5; known: boolean }> {
+async function openSave(store: Store): Promise<{ save: SaveV6; known: boolean }> {
   for (;;) {
     const r = store.load(); if (r.save) return { save: r.save, known: true }
     if (r.state === 'new') return { save: newGame(clock.now()), known: false }
@@ -119,7 +119,7 @@ async function boot() {
     requestAnimationFrame(() => {
       $('boot').style.opacity = '0'; setTimeout(() => $('boot').remove(), 400); platform.loadingStop(); track('ready')
       const basket = known ? core.offlineBasket() : null; if (basket) ui.offerBasket(basket); else core.touch()
-      ui.resume(); scene.setTone(core.s.phase === 'SERVICE' ? 'service' : core.s.phase === 'CLOSING' ? 'closing' : 'morning'); if (core.s.phase === 'CLOSING') sound.play('night')
+      ui.resume(); if (known) setTimeout(() => core.visit(), 1200); scene.setTone(core.s.phase === 'SERVICE' ? 'service' : core.s.phase === 'CLOSING' ? 'closing' : 'morning'); if (core.s.phase === 'CLOSING') sound.play('night')
       if (core.dayFinished) core.closeShop()
       save(); tick = performance.now(); requestAnimationFrame(loop)
       // The town is the next place to visit, so its pictures come quietly once the shop is up.

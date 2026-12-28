@@ -1,13 +1,16 @@
 import data from '../data/town.json'
 import { newBlocks, place, swapHand, type BlocksRun } from './blocks'
-import { DECOR, FRIENDS, RECIPES, crop, priceOf, recipe } from './data'
+import { BAL, DECOR, FRIENDS, RECIPES, crop, priceOf, recipe } from './data'
 import { dropFruit, newDrop, shakePot, stepDrop, type DropRun } from './drop'
 import type { Game } from './game'
+import { perStation } from './market'
 import { mix, rng } from './rng'
 
 export type LotId = 'post' | 'fountain' | 'kitchen' | 'greenhouse' | 'mill' | 'bakery' | 'cafe'
-export type QuestKind = 'deliver' | 'harvest' | 'craft'
-export interface Quest { kind: QuestKind; goal: number; have: number; petals: number; done?: boolean; made?: string[] }
+export type TaskKind = 'deliver' | 'harvest' | 'craft' | 'bouquet' | 'jam' | 'tea' | 'mood' | 'swipe' | 'combo'
+export const TASKS: TaskKind[] = ['deliver', 'harvest', 'craft', 'bouquet', 'jam', 'tea', 'mood', 'swipe', 'combo']
+/** Pays by itself the moment it is finished. */
+export interface Task { kind: TaskKind; goal: number; have: number; pay: 'coins' | 'petals' | 'dew'; n: number; done?: boolean; made?: string[] }
 /** A letter that waits as long as it takes. id is a neighbour, or season/N for the first letter of a new season. */
 export interface Letter { id: string; who: string; accept: string[] }
 export interface TownState {
@@ -18,7 +21,8 @@ export interface TownState {
   /** Petals earned this season. Spending never lowers it. */
   points: number
   lots: Record<LotId, number>
-  daily: Quest | null
+  /** Three small things for today. Empty while the evening of an older save is still open. */
+  tasks: Task[]
   /** Answered letters: which gift was chosen decides the reply. */
   letters: Record<string, { gift: string; day: number }>
   /** No new neighbour letter before this day. */
@@ -29,10 +33,10 @@ export interface TownState {
   runs: { drop: DropRun | null; blocks: BlocksRun | null }
   total: { delivered: number; drops: number; blocks: number; festivals: number }
 }
-export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'letter' | 'event'
+export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'letter' | 'event' | 'market'
 export type TownEvent =
   | { type: 'petals'; amount: number; from: PetalSource }
-  | { type: 'built'; lot: LotId; level: number } | { type: 'questDone'; kind: QuestKind } | { type: 'season'; season: number; decor: string | null }
+  | { type: 'built'; lot: LotId; level: number } | { type: 'taskDone'; i: number; task: Task } | { type: 'season'; season: number; decor: string | null }
   | { type: 'answered'; letter: Letter; gift: string; coins: number } | { type: 'extra'; recipe: string; coins: number }
   | { type: 'opened' } | { type: 'over'; game: 'drop' | 'blocks'; best: boolean } | { type: 'poor'; what: 'coins' | 'petals' | 'dew' | 'gift' }
 interface LotData { id: LotId; coins: number; petals: number; needs: LotId | null; perks: number[]; old: number }
@@ -40,7 +44,7 @@ export const TOWN = data as unknown as Omit<typeof data, 'lots'> & { lots: LotDa
 export const LOTS = TOWN.lots.map((l) => l.id)
 export const lotData = (l: LotId) => TOWN.lots.find((x) => x.id === l)!
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const
-export const newTown = (): TownState => ({ open: false, visited: false, petals: 0, season: 0, points: 0, lots: { post: 0, fountain: 0, kitchen: 0, greenhouse: 0, mill: 0, bakery: 0, cafe: 0 }, daily: null, letters: {}, letterDay: 1, extra: null, best: { drop: 0, blocks: 0 }, runs: { drop: null, blocks: null }, total: { delivered: 0, drops: 0, blocks: 0, festivals: 0 } })
+export const newTown = (): TownState => ({ open: false, visited: false, petals: 0, season: 0, points: 0, lots: { post: 0, fountain: 0, kitchen: 0, greenhouse: 0, mill: 0, bakery: 0, cafe: 0 }, tasks: [], letters: {}, letterDay: 1, extra: null, best: { drop: 0, blocks: 0 }, runs: { drop: null, blocks: null }, total: { delivered: 0, drops: 0, blocks: 0, festivals: 0 } })
 export const festivalGoal = (season: number) => TOWN.festival[Math.min(season, TOWN.festival.length - 1)]
 
 /** Everything outside the shop: repairs that last, letters, the seasons, and the two endless games. */
@@ -49,13 +53,15 @@ export class Town {
   readonly data = TOWN
   constructor(private g: Game) {
     g.on((e) => {
-      if (e.type === 'delivered') { this.t.total.delivered++; this.gain(TOWN.petalsPerOrder, 'order'); this.count('deliver'); this.unlock() }
-      if (e.type === 'harvested') this.count('harvest')
-      if (e.type === 'craftStarted') this.count('craft', e.recipe)
+      if (e.type === 'delivered') { this.t.total.delivered++; this.gain(TOWN.petalsPerOrder, 'order'); this.count('deliver'); if (e.order.kind === 'mood') this.count('mood'); this.reach('combo', g.s.streak); this.unlock() }
+      if (e.type === 'delivered' || e.type === 'partial') this.count(({ bench: 'bouquet', pot: 'jam', tea: 'tea' } as const)[recipe(e.product.recipe).station], e.product.tier)
+      if (e.type === 'harvested') { this.count('harvest'); this.reach('swipe', e.combo) }
+      if (e.type === 'craftStarted') this.count('craft', 1, e.recipe)
       if (e.type === 'phase' && e.phase === 'MORNING') this.unlock()
     })
-    this.unlock(); if (!this.t.daily) this.newDay()
   }
+  /** Fills in what an older or a new save does not have yet. Called once the shop itself is ready to answer. */
+  start() { this.unlock(); if (!this.t.tasks.length && this.g.s.phase !== 'CLOSING') this.dealTasks() }
   on(f: (e: TownEvent) => void) { this.listeners.push(f) }
   private emit(e: TownEvent) { for (const f of this.listeners) f(e) }
   get t() { return this.g.s.town }
@@ -150,22 +156,37 @@ export class Town {
     this.use(x.recipe, 1); x.done = true; const coins = Math.round(priceOf(x.recipe, 1) * TOWN.extraBonus); this.g.earn(coins, 'bakery'); this.emit({ type: 'extra', recipe: x.recipe, coins }); this.gain(TOWN.petalsPerOrder, 'order'); return true
   }
 
-  // ---- the day's small task. It pays by itself at closing time, so the board is never a chore ----
-  newDay() {
-    const g = this.g, r = rng(mix(g.s.seed, g.s.day, 55)), d = TOWN.daily[Math.floor(r() * TOWN.daily.length)]
-    this.t.daily = { kind: d.kind as QuestKind, goal: d.goal, have: 0, petals: d.petals, made: [] }
-    this.t.extra = null; if (this.t.lots.bakery) this.newExtra()
+  // ---- three small things a day. Each pays by itself when it is done, so the board is never a chore ----
+  newDay() { this.dealTasks(); this.t.extra = null; if (this.t.lots.bakery) this.newExtra() }
+  /** One for the shop, one for what today's guests really ask for, one for the hands. Drawn from the day's own seed, so a reload never changes them. */
+  private dealTasks() {
+    const g = this.g, day = g.s.day, r = rng(mix(g.s.seed, day, 55)), pick = <T>(a: T[]) => a[Math.floor(r() * a.length)], orders = g.forecast(), made = perStation(orders), moods = orders.filter((o) => o.kind === 'mood').length
+    // One less than the guests ask for, because a wish can change on the way.
+    const wish = ([['bouquet', made.bench], ['jam', made.pot], ['tea', made.tea]] as [TaskKind, number][]).filter(([, n]) => n >= 2).map(([k, n]) => [k, Math.min(3, n - 1)] as [TaskKind, number])
+    if (moods) wish.push(['mood', Math.min(2, moods)])
+    const a = pick<[TaskKind, number]>([['deliver', Math.ceil(orders.length * 0.6)], ['harvest', day === 1 ? 10 : 12]]), b = pick(wish), c = pick<[TaskKind, number]>(day === 1 ? [['craft', 2]] : [['craft', Math.min(3, g.recipes.length)], ['swipe', 5], ['combo', 3]])
+    const pay: Pick<Task, 'pay' | 'n'>[] = [{ pay: 'coins', n: Math.min(BAL.taskCoinsMax, BAL.taskCoins + BAL.taskCoinsPerDay * day) }, { pay: 'petals', n: BAL.taskPetals }, { pay: 'dew', n: BAL.taskDew }]
+    this.t.tasks = [a, b, c].map(([kind, goal], i) => ({ kind, goal, have: kind === 'deliver' ? Math.min(goal - 1, g.s.ordersDone) : 0, ...pay[i], ...(kind === 'craft' ? { made: [] } : {}) }))
   }
-  private count(kind: QuestKind, what?: string) {
-    const q = this.t.daily; if (!q || q.done || q.kind !== kind || q.have >= q.goal) return
-    if (what) { if (q.made!.includes(what)) return; q.made!.push(what) }
-    if (++q.have >= q.goal) this.emit({ type: 'questDone', kind })
+  private count(kind: TaskKind, n = 1, what?: string) {
+    this.t.tasks.forEach((q, i) => {
+      if (q.done || q.kind !== kind) return
+      if (what) { if (q.made!.includes(what)) return; q.made!.push(what) }
+      this.settle(i, q.have + n)
+    })
   }
-  get claimable() { const q = this.t.daily; return !!q && !q.done && q.have >= q.goal }
-  claim() { if (!this.claimable || !this.g.once(`day/${this.g.s.day}/quest`)) return false; this.t.daily!.done = true; this.gain(this.t.daily!.petals, 'quest'); return true }
+  /** For tasks that ask for one good moment rather than a total. */
+  private reach(kind: TaskKind, n: number) { this.t.tasks.forEach((q, i) => { if (!q.done && q.kind === kind && n > q.have) this.settle(i, n) }) }
+  private settle(i: number, have: number) {
+    const q = this.t.tasks[i], g = this.g; q.have = Math.min(q.goal, have)
+    if (q.have < q.goal || !g.once(`day/${g.s.day}/task/${i}`)) return
+    q.done = true
+    if (q.pay === 'petals') this.gain(q.n, 'quest'); else if (q.pay === 'coins') g.flow(q.n, 'task'); else { g.s.dew += q.n; g.s.stats.dew.task += q.n }
+    this.emit({ type: 'taskDone', i, task: q })
+  }
   /** Called once by closeShop. */
-  closeDay() { this.unlock(); this.claim(); this.gain(this.dayPetals, 'day') }
-  get waiting() { return this.t.open && (!this.t.visited || this.claimable || this.canCelebrate || !!this.letter || LOTS.some((l) => !this.t.lots[l] && this.canBuild(l))) }
+  closeDay() { this.unlock(); this.gain(this.dayPetals, 'day') }
+  get waiting() { return this.t.open && (!this.t.visited || this.canCelebrate || !!this.letter || LOTS.some((l) => !this.t.lots[l] && this.canBuild(l))) }
 
   // ---- the two games. Petals arrive while playing, so stopping early never costs anything ----
   private pay(r: { score: number; petals: number; stars?: number }, every: number, from: 'drop' | 'blocks') { const n = Math.min(TOWN.petalsPerRound, Math.floor(r.score / every) + (r.stars ?? 0)) - r.petals; if (n > 0) { r.petals += n; this.gain(n, from) } }
@@ -201,11 +222,11 @@ export class Town {
 export function readTown(raw: unknown): TownState {
   const d = newTown(); if (!raw || typeof raw !== 'object') return d
   const r = raw as Partial<TownState>, num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v), n = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER) => (num(v) ? Math.min(max, Math.max(min, Math.floor(v))) : min)
-  const drop = r.runs?.drop, blocks = r.runs?.blocks, known = (id: unknown) => RECIPES.some((x) => x.id === id), q = r.daily
+  const drop = r.runs?.drop, blocks = r.runs?.blocks, known = (id: unknown) => RECIPES.some((x) => x.id === id)
   const seeded = <T extends { rng?: number }>(o: T, k: number) => ({ ...o, rng: num(o.rng) ? o.rng : mix(k, n(r.petals), n(r.season)) })
   return {
     open: !!r.open, visited: !!r.visited, petals: n(r.petals), season: n(r.season), points: n(r.points), lots: Object.fromEntries(LOTS.map((l) => [l, n(r.lots?.[l], 0, 3)])) as Record<LotId, number>,
-    daily: q && TOWN.daily.some((x) => x.kind === q.kind) && num(q.goal) && num(q.have) && num(q.petals) ? { kind: q.kind, goal: n(q.goal, 1), have: n(q.have), petals: n(q.petals), made: Array.isArray(q.made) ? q.made.filter(known) : [], ...(q.done ? { done: true } : {}) } : null,
+    tasks: (Array.isArray(r.tasks) ? r.tasks : []).filter((q) => q && TASKS.includes(q.kind) && num(q.goal) && num(q.have) && num(q.n) && ['coins', 'petals', 'dew'].includes(q.pay)).map((q) => ({ kind: q.kind, goal: n(q.goal, 1), have: n(q.have), pay: q.pay, n: n(q.n), ...(q.done ? { done: true } : {}), ...(q.kind === 'craft' ? { made: Array.isArray(q.made) ? q.made.filter(known) : [] } : {}) })),
     letters: Object.fromEntries(Object.entries(r.letters ?? {}).filter(([, v]) => v && known(v.gift))), letterDay: n(r.letterDay, 1), extra: r.extra && known(r.extra.recipe) ? { recipe: r.extra.recipe, done: !!r.extra.done } : null,
     best: { drop: n(r.best?.drop), blocks: n(r.best?.blocks) }, total: { delivered: n(r.total?.delivered), drops: n(r.total?.drops), blocks: n(r.total?.blocks), festivals: n(r.total?.festivals) },
     runs: {
