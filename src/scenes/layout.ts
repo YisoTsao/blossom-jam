@@ -20,6 +20,8 @@ export function stationAt(x: number, y: number): StationId | null { if (y < 366 
 export const DRAWER = { x: 430, y: 650 }
 export const COIN = { x: 40, y: 34 }
 // ---- town ----
+/** The hub of the windmill's blades. */
+export const MILL = [165.9, 151.6]
 /** Middle of the doorstep of each building. */
 export const door = (id: string): [number, number] => { const [x, y, w, h] = TOWN_POS[id]; return [x + w / 2, y + h - 10] }
 export const PLACES: (LotId | 'shop' | 'board')[] = ['mill', 'post', 'bakery', 'cafe', 'board', 'shop', 'fountain', 'kitchen', 'greenhouse']

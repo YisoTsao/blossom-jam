@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-single/
+dist-preview/
 
 # 美術母版只放本機與專案檔案，不進公開 repo
 /art/
