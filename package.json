@@ -1,6 +1,6 @@
 {
   "name": "blossom-and-jam",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "packageManager": "bun@1.4.5",
   "type": "module",
@@ -17,6 +17,7 @@
     "e2e": "bun tests/e2e.mjs",
     "e2e:town": "bun tests/town.mjs",
     "e2e:sdk": "bun tests/sdk.mjs",
+    "fix-v2": "bun tests/fix-v2.mjs",
     "phase-a": "bun tests/phase-a.mjs",
     "phase-b": "bun tests/phase-b.mjs",
     "phase-c": "bun tests/phase-c.mjs",

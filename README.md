@@ -1,6 +1,6 @@
 # Blossom & Jam 花語果醬小舖
 
-2D 手繪水彩風的花店經營遊戲。Phaser 4、TypeScript、Vite，使用 bun。目前版本 0.4.0，目標是 CrazyGames Basic Launch。
+2D 手繪水彩風的花店經營遊戲。Phaser 4、TypeScript、Vite，使用 bun。目前版本 0.6.0，目標是 CrazyGames Basic Launch。
 
 ## 指令
 
@@ -12,6 +12,7 @@
 | `bun run build:single` | 產生單一 HTML 試玩檔 |
 | `bun run test` | 規則、存檔、文字與平衡測試 |
 | `bun run acceptance` | 瀏覽器驗收（可加編號，例如 `Q15`） |
+| `bun run fix-v2` | 修正清單 v2.0 逐項驗收（可加編號，例如 `B-1`） |
 | `bun run e2e` | 從新檔玩到第 2 天（可加 `en-US`） |
 | `bun run e2e:town` | 小鎮、信件、花祭與兩個小遊戲 |
 | `bun run e2e:sdk` | 真正的 CrazyGames SDK 本機模式與效能，需要網路 |

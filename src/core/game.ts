@@ -3,7 +3,7 @@ import { MARKETS, lineOf, marketNumber, marketRate, marketUse, type MarketId } f
 import { mix, rng } from './rng'
 import { emptyStats } from './save'
 import { Town } from './town'
-import type { BlockReason, CoinSource, DecorFx, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV6, StationId } from './types'
+import type { BlockReason, CoinSource, DewUse, DecorFx, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV7, StationId } from './types'
 
 export type Stage = 'empty' | 'sprout' | 'bud' | 'ripe'
 export interface GameOptions { now?: () => number; today?: () => string }
@@ -17,7 +17,7 @@ export class Game {
   private real: () => number
   private today: () => string
   readonly town: Town
-  constructor(public save: SaveV6, o: GameOptions = {}) {
+  constructor(public save: SaveV7, o: GameOptions = {}) {
     this.real = o.now ?? Date.now
     this.today = o.today ?? (() => day(this.real()))
     this.town = new Town(this); this.town.start()
@@ -48,11 +48,14 @@ export class Game {
   get crops() { return CROPS.filter((c) => c.unlockDay <= this.s.day && (c.season === undefined || (this.town.t.open && c.season === this.town.seasonIndex))) }
   /** This season's rare seed: dear, slow, and only a few a day. A calm way to turn spare coins into petals. */
   get rareCrop() { return this.town.t.open && this.s.day >= BAL.rareFromDay ? CROPS.find((c) => c.season === this.town.seasonIndex) ?? null : null }
-  get rareLeft() { return this.rareCrop ? BAL.rarePerDay - (this.s.today.rare ?? 0) : 0 }
+  /** A parcel of seeds pays for the first rare seeds of every day, on top of the ones for sale. */
+  get packDaysLeft() { return Math.max(0, this.town.t.pack - this.s.day + 1) }
+  get rareFree() { return this.rareCrop && this.packDaysLeft ? Math.max(0, BAL.packPerDay - (this.s.today.free ?? 0)) : 0 }
+  get rareLeft() { return this.rareCrop ? BAL.rarePerDay - (this.s.today.rare ?? 0) + this.rareFree : 0 }
   seedOpen(id: string) { return id === 'rare' ? this.rareLeft > 0 : this.crops.some((c) => c.id === id) && !(id === 'strawberry' && this.s.day === 1 && this.s.ordersDone < 1) }
   /** What a seed costs before today's market. */
-  private usualSeed(id: string) { if (id === 'rare') return BAL.rareSeed; const c = crop(id); return c.season === undefined ? c.seed : Math.max(1, Math.round(c.seed * (1 - this.town.perk('greenhouse')))) }
-  seedPrice(id: string) { const n = this.usualSeed(id); return this.market === 'seeds' ? Math.max(1, Math.round(n * (1 - BAL.market.seeds))) : n }
+  private usualSeed(id: string) { if (id === 'rare') return this.rareFree ? 0 : BAL.rareSeed; const c = crop(id); return c.season === undefined ? c.seed : Math.max(1, Math.round(c.seed * (1 - this.town.perk('greenhouse')))) }
+  seedPrice(id: string) { const n = this.usualSeed(id); return n && this.market === 'seeds' ? Math.max(1, Math.round(n * (1 - BAL.market.seeds))) : n }
   /** Ingredients keep across seasons, so an old recipe stays open while there is something left to use up. */
   recipeOpen(r: Recipe) { return this.s.codex.products.includes(r.id + ':1') && r.season === undefined || (r.unlockDay <= this.s.day && (r.season === undefined || (this.town.t.open && (r.season === this.town.seasonIndex || Object.keys(r.inputs).every((k) => this.have(k) > 0))))) }
   get recipes() { return RECIPES.filter((r) => this.recipeOpen(r)) }
@@ -84,7 +87,8 @@ export class Game {
     if (i >= s.plotCount || p.crop || !this.seedOpen(id)) return false
     if (s.coins < cost) this.rescue()
     if (s.coins < cost) return this.block('seed', id)
-    this.flow(-cost, 'seeds'); s.stats.seeds += cost; s.stats.saved += this.usualSeed(id) - cost; if (rare) s.today.rare = (s.today.rare ?? 0) + 1; else if (byHand) s.lastSeed = id
+    this.flow(-cost, 'seeds'); s.stats.seeds += cost; s.stats.saved += this.usualSeed(id) - cost; if (rare && this.rareFree) s.today.free = (s.today.free ?? 0) + 1; else if (rare) s.today.rare = (s.today.rare ?? 0) + 1; else if (byHand) s.lastSeed = id
+    const sown = (s.stats.sown[kind] ??= { n: 0, coins: 0 }); sown.n++; sown.coins += cost
     p.crop = kind; p.last = kind; if (rare) p.rare = true; p.plantedAt = s.time; p.growMs = (rare ? BAL.rareGrowSec : crop(id).growSec) * 1000 * (1 - this.town.perk('fountain')) * (1 - this.decorFx('grow')) * (s.sprinkler ? BAL.sprinklerGrowth : 1)
     this.emit({ type: 'planted', plot: i, crop: kind, cost, ...(helper ? { helper } : {}) })
     return true
@@ -161,7 +165,7 @@ export class Game {
   decorFx(kind: DecorFx) { let n = 0; for (const id of Object.values(this.s.decor.equipped)) { const fx = id && decorItem(id).fx; if (fx && fx.kind === kind) n += fx.n } return n }
   /** Two dewdrops ripen one plot. */
   ripen(i: number) {
-    const p = this.s.plots[i]; if (!p?.crop || this.stage(i) === 'ripe' || !this.spendDew(BAL.ripenDew)) return false
+    const p = this.s.plots[i]; if (!p?.crop || this.stage(i) === 'ripe' || !this.spendDew(BAL.ripenDew, 'water')) return false
     p.plantedAt = this.s.time - p.growMs; this.emit({ type: 'ripened', plot: i }); return true
   }
 
@@ -383,7 +387,7 @@ export class Game {
     s.streak = this.combo.n + 1; s.lastDeliverAt = s.guest
     s.shelf[shelf] = null; s.orders[slot] = null; s.ordersDone++
     const { parts, fresh, lost: _, ...paid } = q; for (const k of ['base', 'town', 'market', 'pal', 'patience', 'combo'] as const) this.earn(parts[k], k)
-    s.stats.orders += q.coins; s.stats.jar += Math.round(q.coins * fresh); s.stats.tips += q.tip; s.stats.delivered++
+    s.stats.orders += q.coins; s.stats.jar += Math.round(q.coins * fresh); if (fresh === 1) s.stats.jarFresh += q.coins; s.stats.tips += q.tip; s.stats.delivered++
     if (o.kind === 'mood') { s.stats.moodRight++; for (const m of recipe(p.recipe).moods) if (!s.codex.moods.includes(m)) s.codex.moods.push(m) }
     this.emit({ type: 'delivered', slot, order: o, product: p, ...paid, shelf })
     if (o.wish) this.star(o.mood!)
@@ -427,11 +431,13 @@ export class Game {
     f(this.save.run); if (this.save.opening) f(this.save.opening); return true
   }
   private star(m: Mood) { const d = this.today(); if (this.external('star/' + d, (r) => { r.wishDate = d; if (!r.stickers[m]) this.dated('mood/' + m, r); r.stickers[m] = (r.stickers[m] ?? 0) + 1 })) this.emit({ type: 'sticker', mood: m }) }
+  /** Today's sticker is already in the book. The day here is the real one, by the player's own clock. */
+  get wishDone() { return this.s.wishDate === this.today() }
   /** Gift waiting after four hours away. Going backwards in time counts as zero. */
   offlineBasket() { const away = this.real() - this.save.seenAt; return away >= BAL.basketHours * 3600e3 ? { id: 'away/' + this.save.seenAt, dew: BAL.basketDew, coins: Math.floor(this.s.lastIncome * BAL.basketShare) } : null }
   claimBasket(b: { id: string; dew: number; coins: number }, triple: boolean) {
-    if (this.save.externalClaims.includes(b.id) || (triple && !this.spendDew(BAL.basketTripleDew))) return false
-    if (triple && this.save.opening) this.save.opening.dew = Math.max(0, this.save.opening.dew - BAL.basketTripleDew)
+    if (this.save.externalClaims.includes(b.id) || (triple && !this.spendDew(BAL.basketTripleDew, 'basket'))) return false
+    if (triple && this.save.opening) { const o = this.save.opening, n = Math.min(o.dew, BAL.basketTripleDew); o.dew -= n; o.stats.dewOut.basket = (o.stats.dewOut.basket ?? 0) + n }
     this.external(b.id, (r) => { r.dew += b.dew; r.stats.dew.away += b.dew; this.flow(b.coins * (triple ? 3 : 1), 'basket', r) }); this.touch(); this.emit({ type: 'state' }); return true
   }
   /** Once a real day. Days in a row climb a step; after a gap the step simply stays where it was. Setting the clock back does nothing. */
@@ -457,9 +463,9 @@ export class Game {
   nextDay() {
     const s = this.s; if (s.phase !== 'CLOSING') return false
     this.takeTip() // an untouched jar is never lost
-    s.day++; s.phase = 'MORNING'; s.ordersDone = 0; s.ordersSpawned = 0; s.orders = [null, null, null]; s.dewToday = 0; s.streak = 0; s.sprinkler = false; s.today = {}; s.stats = emptyStats(s.coins)
+    s.day++; s.phase = 'MORNING'; s.ordersDone = 0; s.ordersSpawned = 0; s.orders = [null, null, null]; s.dewToday = 0; s.streak = 0; s.sprinkler = false; s.today = {}; s.stats = emptyStats(s.coins, s.dew, s.town.petals)
     s.paid = s.paid.filter((k) => !k.startsWith('day/')) // that day is closed for good
-    this.dealMarket(); this.town.newDay()
+    this.town.turn(); this.dealMarket(); this.town.newDay()
     this.emit({ type: 'phase', phase: 'MORNING' }); return true
   }
   /** Three cards from the day's own seed: the same three after a reload. The first market always shows the three plain ones; later there is always at least one line of goods. */
@@ -485,21 +491,24 @@ export class Game {
     if (!this.canRestart) return false
     this.save.run = copy(this.save.opening!); this.emit({ type: 'phase', phase: 'SERVICE', restarted: true }); return true
   }
-  spendDew(n: number) { if (this.s.dew < n) return this.block('dew'); this.s.dew -= n; return true }
+  /** The only place dewdrops leave, so the evening's list adds up for them too. */
+  spendDew(n: number, on: DewUse) { if (this.s.dew < n) return this.block('dew'); this.s.dew -= n; const o = this.s.stats.dewOut; o[on] = (o[on] ?? 0) + n; return true }
   /** Halves the time left on everything growing now, and the growing time of whatever is planted later today. */
   useSprinkler() {
     const s = this.s; if (s.phase === 'CLOSING' || s.sprinkler) return false
     const plots = this.growing; if (!plots.length) return this.block('growing')
-    if (!this.spendDew(BAL.sprinklerDew)) return false
+    if (!this.spendDew(BAL.sprinklerDew, 'sprinkler')) return false
     for (const i of plots) { const p = s.plots[i]; p.growMs -= (p.plantedAt + p.growMs - s.time) * (1 - BAL.sprinklerGrowth) }
     s.sprinkler = true; this.emit({ type: 'upgraded', what: 'sprinkler' }); return true
   }
   /** A fifth of what the guests paid today, as far as their gifts were fresh. Sales, repairs and gifts from the town do not count. */
   get tipShare() { return BAL.tipShare + this.decorFx('jar') }
-  get tipAmount() { return Math.floor(this.s.stats.jar * this.tipShare + 1e-6) }
+  /** Two lines in the evening's list, each a share of its own number, so both can be checked by hand. */
+  get tipParts() { const { jar, jarFresh } = this.s.stats, of = (n: number) => Math.floor(n * this.tipShare + 1e-6); return { fresh: of(jarFresh), late: of(jar - jarFresh) } }
+  get tipAmount() { const p = this.tipParts; return p.fresh + p.late }
   takeTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipTaken) return false; s.stats.tipTaken = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
   /** Dewdrops double the jar: takes it if needed, then adds the same amount again. */
-  doubleTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipDoubled || !this.spendDew(BAL.tipDew)) return false; this.takeTip(); s.stats.tipDoubled = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
+  doubleTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipDoubled || !this.spendDew(BAL.tipDew, 'tip')) return false; this.takeTip(); s.stats.tipDoubled = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
 
   // ---- shop ----
   /** Gardens of nine plots come from version 1 to 3; they go straight to twelve. */
@@ -514,6 +523,13 @@ export class Game {
     const u = what === 'helper' ? this.helperUpgrade : what === 'plots' ? this.plotUpgrade : what === 'shelf' ? this.shelfUpgrade : this.workUpgrade; if (!u || !this.pay(u.price, 'grow')) return false
     if (what === 'plots') this.s.plotCount = u.to; else if (what === 'shelf') this.s.shelfOpen = u.to; else if (what === 'work') this.s.work = u.to; else this.s.helper = { level: u.to, mode: u.to, at: this.s.time + BAL.helperMs }
     this.emit({ type: 'upgraded', what }); return true
+  }
+  /** Seeds for the next days in one parcel. Open to buy again once it is used up. */
+  get packOpen() { return this.town.t.open && this.s.day >= BAL.rareFromDay && !this.packDaysLeft }
+  buyPack() {
+    if (!this.packOpen || !this.pay(BAL.packPrice, 'grow')) return false
+    // Bought in the evening it starts the next morning, so no day is wasted.
+    this.town.t.pack = this.s.day + BAL.packDays - (this.s.phase === 'CLOSING' ? 0 : 1); this.emit({ type: 'pack', days: BAL.packDays }); return true
   }
   chooseDecor(id: string) {
     const d = decorItem(id), own = this.s.decor.owned.includes(id), eq = this.s.decor.equipped
@@ -538,6 +554,16 @@ export class Game {
     }
   }
   static decorForSale() { return DECOR }
-  tomorrow() { const d = this.s.day + 1, base = (x: { unlockDay: number; season?: number }) => x.unlockDay === d && x.season === undefined; return { crop: CROPS.find(base) ?? null, recipe: RECIPES.find(base) ?? null } }
+  /** Everything that will be new when the shop opens next. */
+  tomorrow() {
+    const d = this.s.day + 1, base = (x: { unlockDay: number; season?: number }) => x.unlockDay === d && x.season === undefined, T = this.town, turns = d >= T.t.seasonFrom + BAL.seasonDays
+    const orders = ([['mood', BAL.moodFromDay], ['big', BAL.bigFromDay], ['wish', BAL.starFromDay], ['gift', BAL.giftFromDay]] as const).filter(([, n]) => n === d).map(([k]) => k)
+    return { crops: CROPS.filter(base), recipes: RECIPES.filter(base), orders, rare: d === BAL.rareFromDay, fair: d === BAL.marketDay, featured: d >= BAL.featuredFromDay && (d - BAL.featuredFromDay) % BAL.featuredEvery === 0 ? featuredMood(d) : null, season: turns ? (T.t.season + 1) % 4 : null, friend: this.nearFriend }
+  }
+  /** The neighbour who is closest to the next step of their friendship. */
+  get nearFriend() {
+    const all = FRIENDS.map((f) => { const have = this.s.friendship[f.id] ?? 0, to = BAL.friendshipSteps.find((n) => n > have); return { id: f.id, step: BAL.friendshipSteps.indexOf(to ?? 0) + 1, left: to ? to - have : Infinity, have } }).filter((x) => x.have > 0 && x.left < Infinity)
+    return all.sort((a, b) => a.left - b.left)[0] ?? null
+  }
 }
 type Job1 = { at: number; ms: number }

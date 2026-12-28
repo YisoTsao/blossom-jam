@@ -1,5 +1,5 @@
 import { TOWN_POS, icon } from '../assets'
-import { recipe } from '../core/data'
+import { BAL, recipe } from '../core/data'
 import { RADII } from '../core/drop'
 import type { Game } from '../core/game'
 import { LOTS, SEASONS, TOWN, bedOf, type Letter } from '../core/town'
@@ -17,8 +17,8 @@ export class Places {
   private get T() { return this.core.s.town }
   hud(s: Screen, party: boolean) { return s === 'town' ? this.town(party) : s === 'desk' ? this.desk() : s === 'drop' ? this.drop() : s === 'blocks' ? this.blocks() : '' }
   private pills(back = '') {
-    const s = this.core.s, pill = (ic: string, n: number, k: string) => `<div class="pill" aria-label="${k} ${n}">${icon(ic, 38)}<span>${num(n)}</span></div>`
-    return `<div class="hud left">${back ? `<button class="pill goback" data-a="go" data-v="${back}">‹ ${t(back === 'shop' ? 'town.shop' : 'town')}</button>` : ''}${pill('ui_coin', s.coins, t('coins'))}${pill('ui_petal', this.T.petals, t('petals'))}<button class="pill" data-a="dewhelp" aria-label="${t('dew.how')}">${icon('ui_dew', 38)}<span>${num(s.dew)}</span></button></div>`
+    const s = this.core.s, pill = (id: string, n: number, k: string) => `<button class="pill" data-a="money" data-v="${id}" aria-label="${k} ${n}">${icon('ui_' + id, 38)}<span>${num(n)}</span></button>`
+    return `<div class="hud left">${back ? `<button class="pill goback" data-a="go" data-v="${back}">‹ ${t(back === 'shop' ? 'town.shop' : 'town')}</button>` : ''}${pill('coin', s.coins, t('coins'))}${pill('petal', this.T.petals, t('petals'))}${pill('dew', s.dew, t('dew.title'))}</div>`
   }
   private town(party: boolean) {
     if (party) return `<button class="partyskip" data-a="skip">${t('skip')} ›</button>`
@@ -29,7 +29,7 @@ export class Places {
       const star = id === 'post' ? !!c.letter && n > 0 : id === 'fountain' ? c.canCelebrate : id === 'bakery' ? !!n && !!T.extra && !T.extra.done : false
       return `<button class="place ${n ? '' : 'old'} ${id === next ? 'next' : ''} ${id === 'shop' ? 'go' : ''}" data-a="${a}" data-v="${v}" style="left:${x + w * 0.12}px;top:${y + h * 0.12}px;width:${w * 0.76}px;height:${h * 0.88 + 26}px">${id === next && c.canBuild(next) || star ? `<i class="star">${icon(!star || id === 'bakery' ? 'ui_star' : id === 'post' ? 'mood_miss' : 'ui_petal', 40)}</i>` : ''}<span class="sign">${id === 'shop' ? t('town.shop') : id === 'board' ? t('board.title') : t('lot.' + id)}${lot && !n && c.lockedBy(lot) ? icon('ui_lock', 20) : ''}</span></button>`
     }).join('')
-    return this.pills() + `<div class="hud mid"><div class="pill day"><span>${t('town.fixed', { n: c.repaired, m: LOTS.length })}</span><span>${t('town.year', { y: c.year, s: t('season.' + SEASONS[c.seasonIndex]) })}</span>${T.lots.fountain ? `<div class="bar" aria-label="${t('fest.ready', { s: '' })}"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><span>${Math.min(T.points, c.goal)}/${c.goal}</span>` : ''}</div></div>
+    return this.pills() + `<div class="hud mid"><div class="pill day"><span>${t('town.fixed', { n: c.repaired, m: LOTS.length })}</span><button class="when" data-a="season-day" data-v="">${t('town.season', { s: t('season.' + SEASONS[c.seasonIndex]), n: c.seasonDay, m: BAL.seasonDays })}</button>${T.lots.fountain ? `<div class="bar" aria-label="${t('fest.ready', { s: '' })}"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><span>${Math.min(T.points, c.goal)}/${c.goal}</span>` : ''}</div></div>
     <div class="hud right">${topButton('open', 'board', 'ui_check', t('tasks'))}${topButton('open', 'codex', 'ui_book', t('codex'))}${topButton('open', 'settings', 'ui_gear', t('settings'))}</div>${signs}<button class="btn shopback" data-a="go" data-v="shop">${icon('ui_decor', 36)}${t(this.core.s.phase === 'CLOSING' ? 'town.toclose' : 'town.toshop')}</button>`
   }
   /** Letter on the left, the bouquet in the middle, what it takes below, and one button to send it. */

@@ -28,5 +28,7 @@
   "helperUpgrades": [{ "to": 1, "price": 1500 }, { "to": 2, "price": 2600 }], "helperMs": 2400, "helperWaitMs": 3000, "helperKeep": 40,
   "rareFromDay": 4, "rarePerDay": 2, "rareSeed": 45, "rareGrowSec": 30, "rareYield": 4, "rarePetals": 6,
   "codexRewards": [{ "at": 25, "dew": 5 }, { "at": 50, "petals": 20 }, { "at": 75, "decor": "lights_golden", "coins": 350 }, { "at": 100, "dew": 20 }],
+  "seasonDays": 10, "seasonWarn": 2, "freshWarn": 15, "feastWarn": [0.75, 0.9], "lastTaskSec": 12,
+  "packPrice": 800, "packDays": 10, "packPerDay": 2,
   "linesPerMood": 6
 }

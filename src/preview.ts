@@ -2,7 +2,7 @@ import { BAL, CROPS, CUSTOMERS, DECOR, FRIENDS, RECIPES } from './core/data'
 import type { Game } from './core/game'
 import { newGame } from './core/save'
 import { LOTS, SEASONS } from './core/town'
-import type { SaveV6 } from './core/types'
+import type { SaveV7 } from './core/types'
 import type { Platform } from './platform'
 import type { ShopScene } from './scenes/ShopScene'
 import type { TownScene } from './scenes/TownScene'
@@ -22,20 +22,20 @@ export function inMemory(p: Platform): Platform {
   const m = new Map<string, string>()
   return Object.assign(p, { read: (k: string) => ({ ok: true as const, value: m.get(k) ?? null }), write: (k: string, v: string) => { m.set(k, v); return true } })
 }
-export function finished(now: number): SaveV6 {
+export function finished(now: number): SaveV7 {
   const save = newGame(now, 20261228), s = save.run, T = s.town, day = 40
   Object.assign(s, { day, coins: 24476, hearts: 260, dew: 105, plotCount: 12, shelfOpen: 8, work: 3, tutorial: 9, sprinkler: true, ordersDone: 2, ordersSpawned: 2, time: 1e7, guest: 1e6 })
   for (const f of CUSTOMERS) s.friendship[f.id] = 40
   s.decor.owned = DECOR.map((d) => d.id)
-  s.codex = { crops: CROPS.map((c) => c.id), products: RECIPES.flatMap((r) => [r.id + ':1', r.id + ':2']), stories: FRIENDS.map((f) => f.id), moods: ['cheer', 'thanks', 'blessing', 'love', 'calm', 'miss'] as SaveV6['run']['codex']['moods'] }
+  s.codex = { crops: CROPS.map((c) => c.id), products: RECIPES.flatMap((r) => [r.id + ':1', r.id + ':2']), stories: FRIENDS.map((f) => f.id), moods: ['cheer', 'thanks', 'blessing', 'love', 'calm', 'miss'] as SaveV7['run']['codex']['moods'] }
   ;['daisy', 'tulip', 'peony', 'lavender', 'strawberry', 'blueberry', 'peony', 'daisy', 'lavender', 'strawberry', 'blueberry', 'tulip'].forEach((c, i) => { s.plots[i] = { crop: c, plantedAt: s.time - 1e6, growMs: 2e4, last: c } })
   for (const c of CROPS) s.inventory[c.id] = 9
   ;['celebrate', 'strawberry_jam', 'lavender_goodnight_tea', 'spring_posy', 'sweetheart_bouquet', 'blueberry_jam', 'peony_berry_tea'].slice(0, BAL.shelfSlots).forEach((r, i) => { s.shelf[i] = { recipe: r, tier: i === 4 ? 2 : 1, at: s.guest } })
   Object.assign(T, { open: true, visited: true, petals: 524, points: 100, letterDay: day + 1, season: YEAR })
   for (const l of LOTS) T.lots[l] = 3
   for (const f of FRIENDS) T.letters[f.id] = { gift: f.accept![0], day: 10 }
-  s.paid.push('ending', ...BAL.codexRewards.map((r) => 'codex/' + r.at))
-  save.seen = ['opening', 'item', 'mood', 'big', 'wish', 'gift', 'pal', 'season', ...Array.from({ length: 9 }, (_, i) => 'season/' + i)]
+  s.paid.push(...BAL.codexRewards.map((r) => 'codex/' + r.at))
+  save.seen = ['opening', 'ending', 'item', 'mood', 'big', 'wish', 'gift', 'pal', 'season', ...Array.from({ length: 9 }, (_, i) => 'season/' + i)]
   return save
 }
 
@@ -54,7 +54,7 @@ export function previewBar(core: Game, ui: UI, town: TownScene, shop: ShopScene)
     const feast = light === 'feast' && ui.screen === 'town'
     await ui.host.loadSeason(season)
     for (const l of LOTS) s.town.lots[l] = before ? 0 : 3
-    ui.party = feast; s.town.season = YEAR + season + (feast ? 1 : 0); s.phase = ui.screen === 'town' && light === 'dusk' ? 'CLOSING' : 'SERVICE'
+    ui.party = feast; s.town.season = YEAR + season; s.town.seasonFrom = s.day - 4; s.phase = ui.screen === 'town' && light === 'dusk' ? 'CLOSING' : 'SERVICE'
     const lights = ['lights_cherry', 'lights_golden', 'lights_golden', 'lights_snow'][season], ground = ['ground_fountain', 'ground_sunflower', 'ground_basket', 'ground_catbed'][season], mat = ['mat_blossom', 'mat_music', 'mat_maple', 'mat_wool'][season]
     s.decor.equipped = { ...s.decor.equipped, lights, ground, mat }
     if (ui.screen === 'town') { if (feast) town.party(true); else town.show() } else if (ui.screen === 'shop') { shop.show(); shop.setTone(light === 'day' ? 'service' : light === 'dusk' ? 'closing' : 'night') }

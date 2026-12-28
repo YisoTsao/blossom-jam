@@ -35,19 +35,30 @@ export interface Order {
   /** The very first order never runs a patience clock and always pays the same. */
   first?: boolean
 }
-export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number; codex: number }
+export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number; codex: number
+  /** What an older save could not explain. */
+  before: number }
+/** Everything dewdrops can be spent on. */
+export type DewUse = 'water' | 'sprinkler' | 'tip' | 'basket' | 'games' | 'before'
 /** Every reason coins can move. base to combo are the parts of one payment; before is what an older save could not explain. */
 export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'pal' | 'task' | 'visit' | 'codex'
 export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number
   /** What the guests paid, counted only as far as each gift was still fresh. The tip jar is a share of this. */
   jar: number
+  /** The part of the jar from gifts that were still perfectly fresh. */
+  jarFresh: number
   /** Coins the seed market saved. */
   saved: number
   /** Coins when the day began. from plus everything in coins is always the purse. */
   from: number; coins: Partial<Record<CoinSource, number>>
   petal: Partial<Record<PetalSource | 'before', number>>
+  /** Dewdrops and petals when the day began, and where they went. From plus everything in minus everything out is always what the player holds. */
+  dewFrom: number; dewOut: Partial<Record<DewUse, number>>; petalFrom: number; petalOut: number
+  /** Seeds paid for today: how many, and what they cost together. */
+  sown: Record<string, { n: number; coins: number }>
 }
-export interface Settings { music: number; sfx: number; reducedMotion: boolean; highContrast: boolean; locale: 'en' | 'zh' | null }
+/** tips: the small reminders. They never stop the game, and one switch turns them all off. */
+export interface Settings { music: number; sfx: number; reducedMotion: boolean; highContrast: boolean; tips: boolean; locale: 'en' | 'zh' | null }
 /** Everything that "Restart Day" rolls back. */
 export interface RunState {
   phase: Phase
@@ -84,7 +95,7 @@ export interface RunState {
   dates: Record<string, string>
   sprinkler: boolean
   /** Things that happen at most once a day. */
-  today: { rescue?: boolean; event?: boolean; market?: number; rare?: number }
+  today: { rescue?: boolean; event?: boolean; market?: number; rare?: number; free?: number }
   /** The hamster: 0 not here yet, 1 picks, 2 also plants again. mode is what the player asks of it, at is when it moves next. */
   helper: { level: number; mode: number; at: number }
   /** Payments already made, by key. Finished days are dropped, because a closed day can never be replayed. */
@@ -98,9 +109,9 @@ export interface RunState {
   market: { day: number; options: MarketId[]; pick: MarketId | null } | null
   town: TownState
 }
-export interface SaveV6 {
+export interface SaveV7 {
   revision: number
-  version: 6
+  version: 7
   savedAt: number
   /** Last moment the player was here, by the wall clock. Never moves backwards. */
   seenAt: number
@@ -143,6 +154,7 @@ export type GameEvent =
   | { type: 'codex'; at: number; dew: number; petals: number; coins: number; decor?: string }
   | { type: 'phase'; phase: Phase; restarted?: boolean }
   | { type: 'upgraded'; what: string }
+  | { type: 'pack'; days: number }
   | { type: 'ripened'; plot: number }
   | { type: 'decor'; id: string; bought: boolean }
   | { type: 'blocked'; reason: BlockReason; crop?: string }
