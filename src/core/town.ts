@@ -33,7 +33,7 @@ export interface TownState {
   runs: { drop: DropRun | null; blocks: BlocksRun | null }
   total: { delivered: number; drops: number; blocks: number; festivals: number }
 }
-export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'letter' | 'event' | 'market'
+export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'letter' | 'event' | 'market' | 'rare' | 'codex'
 export type TownEvent =
   | { type: 'petals'; amount: number; from: PetalSource }
   | { type: 'built'; lot: LotId; level: number } | { type: 'taskDone'; i: number; task: Task } | { type: 'season'; season: number; decor: string | null }
@@ -126,6 +126,8 @@ export class Town {
     if (l === 'bakery' && !this.t.extra) this.newExtra()
     this.emit({ type: 'built', lot: l, level: this.t.lots[l] }); return true
   }
+  /** The whole street stands again and a feast was held on the square. The story is told; the shop simply goes on. */
+  get finished() { return this.repaired >= LOTS.length && this.t.total.festivals > 0 }
   /** The one place the map points at. */
   get next(): LotId | null { return LOTS.find((l) => !this.t.lots[l] && !this.lockedBy(l)) ?? null }
 

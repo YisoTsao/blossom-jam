@@ -1,6 +1,6 @@
 {
   "name": "blossom-and-jam",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "packageManager": "bun@1.4.5",
   "type": "module",
@@ -19,6 +19,7 @@
     "phase-a": "bun tests/phase-a.mjs",
     "phase-b": "bun tests/phase-b.mjs",
     "phase-c": "bun tests/phase-c.mjs",
+    "phase-d": "bun tests/phase-d.mjs",
     "shots": "bun tests/shots.mjs"
   },
   "dependencies": {

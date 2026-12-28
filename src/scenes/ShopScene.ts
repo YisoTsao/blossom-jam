@@ -9,7 +9,7 @@ import { BUBBLE_Y, COIN, DRAWER, FEET, H, STATION_Y, W, custX, customerAt, jobPo
 /** Back to front: sky, clouds, far trees, ground, the town in the distance, then everything by its own shelf of numbers. */
 const D = { sky: 0, cloud: 1, far: 2, ground: 3, mini: 5, fence: 9, field: 10, plot: 12, crop: 20, girl: 40, cloth: 45, station: 50, stall: 60, shelf: 64, awning: 70, lights: 72, sign: 74, cust: 80, rope: 88, bubble: 100, tint: 120, glow: 125, drag: 140 }
 const INK = '#49312B', KINDS = ['bench', 'pot', 'tea'] as const
-const GIRL = 206, PROD = 0.475, GUEST = 0.96
+const HOME = { x: 336, y: 588 }, GIRL = 206, PROD = 0.475, GUEST = 0.96
 type Tone = 'morning' | 'service' | 'closing' | 'night'
 /** Ripe crops are cut from the master painting; the younger stages are drawn on a taller canvas. */
 const cropFit = (i: Img) => { const tall = i.frame.height / ART > 100; i.setOrigin(0.5, tall ? 124 / 140 : 1); return tall ? 0.74 : 0.96 }
@@ -64,7 +64,7 @@ export class ShopScene extends PlaceScene {
   private shelf: (Img | null)[] = Array(BAL.shelfSlots).fill(null); private shelfKey: string[] = Array(BAL.shelfSlots).fill(''); private locks: Img[] = []
   private st = {} as Record<StationId, Station>
   private decor: Record<string, Img | null> = {}; private critter: Img | null = null
-  private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = GIRL; private hop = -1e4; private wall: Phaser.GameObjects.GameObject[] = []; private wallKey = ''
+  private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = GIRL; private hop = -1e4; private wall: Phaser.GameObjects.GameObject[] = []; private wallKey = ''; private ham: Img | null = null; private hamTo = { x: HOME.x, y: HOME.y, until: 0 }
   private tint!: Phaser.GameObjects.Rectangle; private bulbs: Img[] = []; private flies: Img[] = []; private tone: Tone = 'service'
   private sel = -1; private marks!: Phaser.GameObjects.Graphics; private rings!: Phaser.GameObjects.Graphics; private ringAt = 0
   private drag: { shelf: number; img: Img; moved: boolean; x: number; y: number } | null = null
@@ -139,6 +139,8 @@ export class ShopScene extends PlaceScene {
       if (o && (!this.cust[i] || this.cust[i]!.order.uid !== o.uid)) this.cust[i] = new CustomerView(this, i, o)
     })
   }
+  /** Rare plants stand a little taller. */
+  private fit(i: number) { return (cropFit(this.plots[i].crop) / ART) * (this.core.s.plots[i].rare ? 1.16 : 1) }
   private syncPlots() {
     this.plots.forEach((p, i) => {
       const open = i < this.core.s.plotCount, st = open ? this.core.stage(i) : 'locked', c = this.core.s.plots[i].crop
@@ -146,8 +148,8 @@ export class ShopScene extends PlaceScene {
       const grew = p.stage && p.stage !== 'empty' && p.stage !== 'locked' && p.id === c
       p.stage = st; p.id = c
       this.frame(p.soil, st === 'locked' ? 'plot_locked' : 'plot_empty')
-      const live = st !== 'locked' && st !== 'empty'; p.crop.setVisible(live); p.star.setVisible(st === 'ripe'); if (!live) return
-      this.tweens.killTweensOf(p.crop); this.frame(p.crop, `crop_${c}_${st}`); const k = cropFit(p.crop) / ART; p.crop.setScale(k)
+      const live = st !== 'locked' && st !== 'empty'; p.crop.setVisible(live); p.star.setVisible(st === 'ripe' || (live && !!this.core.s.plots[i].rare)); if (!live) return
+      this.tweens.killTweensOf(p.crop); this.frame(p.crop, `crop_${c}_${st}`); const k = this.fit(i); if (this.core.s.plots[i].rare) p.crop.setTint(0xfff0c2); else p.crop.clearTint(); p.crop.setScale(k)
       if (grew && !this.calm) { p.crop.setScale(k, k * 0.75); this.tweens.add({ targets: p.crop, scaleY: k, duration: 380, ease: 'Back.Out' }); if (st === 'ripe') this.fx.emit('fx_star', plotX(i), plotY(i) - 10, { n: 4, speed: 60, spread: 50, life: 0.6, s: 0.6 }) }
     })
   }
@@ -177,6 +179,14 @@ export class ShopScene extends PlaceScene {
     this.syncWall()
     if (this.critter?.name !== (kind ?? '')) { this.critter?.destroy(); this.critter = null; if (kind) { this.critter = this.img(this.calm ? 530 : -60, 560, 'critter_' + kind, 0.8).setOrigin(0.5, 0.92).setDepth(D.girl + 1).setFlipX(true); this.critter.name = kind; if (!this.calm) this.tweens.add({ targets: this.critter, x: 420, duration: 3200, ease: 'Sine.Out', onComplete: () => this.critter?.setFlipX(false) }) } }
   }
+  /** The hamster waits below the beds and trots to whatever it just did. Its picture is in a later atlas, so it may join a moment after the shop opens. */
+  private moveHam(time: number, dt: number) {
+    const s = this.core.s, name = 'cust_hamster_idle'; if (!s.helper.level) return
+    if (!this.ham) { if (!this.ready(name)) return; this.ham = this.img(HOME.x, HOME.y, name, 0.62).setOrigin(0.5, 1).setDepth(D.crop + 9) }
+    const h = this.ham, to = s.helper.mode && time < this.hamTo.until ? this.hamTo : HOME, dx = to.x - h.x, dy = to.y - h.y, d = Math.hypot(dx, dy), busy = to !== HOME
+    if (this.calm) h.setPosition(HOME.x, HOME.y); else if (d > 3) { const v = Math.min(1, (260 * dt) / d); h.x += dx * v; h.y += dy * v; h.setFlipX(dx < 0) }
+    this.frame(h, busy && d < 12 ? 'cust_hamster_happy' : name); h.setOrigin(0.5, 1 + (d > 3 && !this.calm ? 0.05 * Math.abs(Math.sin(time / 90)) : 0)).setAlpha(1)
+  }
   /** Best friends hang their picture on a line beside the stall. */
   private syncWall() {
     const who = FRIENDS.filter((f) => this.core.friendshipStep(f.id) >= 3).map((f) => f.id), key = who.join(); if (key === this.wallKey) return
@@ -200,16 +210,17 @@ export class ShopScene extends PlaceScene {
 
   private onEvent(e: GameEvent) {
     const { sound, ui } = this.d, here = ui.screen === 'shop'
+    if ((e.type === 'planted' || e.type === 'harvested') && e.helper) this.hamTo = { x: plotX(e.plot) + 34, y: plotY(e.plot) + 40, until: this.time.now + 1500 }
     switch (e.type) {
-      case 'planted': { const p = this.plots[e.plot]; this.float(plotX(e.plot), plotY(e.plot) - 14, '−' + e.cost, 25, 'ui_coin'); this.syncPlots(); sound.plant(); if (!this.calm) { const k = p.crop.scale; p.crop.setScale(k * 0.5); this.tweens.add({ targets: p.crop, scale: k, duration: 240, ease: 'Back.Out' }) } break }
+      case 'planted': { const p = this.plots[e.plot]; this.float(plotX(e.plot), plotY(e.plot) - 14, '−' + e.cost, 25, 'ui_coin'); this.syncPlots(); if (here) sound.plant(); if (!this.calm) { const k = p.crop.scale; p.crop.setScale(k * 0.5); this.tweens.add({ targets: p.crop, scale: k, duration: 240, ease: 'Back.Out' }) } break }
       case 'harvested': {
-        const x = plotX(e.plot), y = plotY(e.plot), now = performance.now(); if (now - this.pluckAt > 80) { this.pluckAt = now; sound.harvest(e.combo) }
+        const x = plotX(e.plot), y = plotY(e.plot), now = performance.now(); if (now - this.pluckAt > 80 && here) { this.pluckAt = now; sound.harvest(Math.max(1, e.combo)) }
         // The rules are already settled; this is only the picture of it: 160 ms up, then into the basket.
         if (!this.calm) {
           const f = this.img(x, y, 'item_' + e.crop, 0.8).setDepth(505); this.tweens.chain({ targets: f, tweens: [{ y: y - 40, scale: 0.92 / ART, duration: 160, ease: 'Sine.Out' }, { x: DRAWER.x, y: DRAWER.y, scale: 0.42 / ART, duration: 260, ease: 'Sine.In' }], onComplete: () => f.destroy() })
           this.fx.emit('fx_petal', x, y - 10, { n: 4, speed: 110, up: 60, g: 260, s: 0.7, life: 0.7 })
         }
-        if (this.time.now - this.hop > 300) this.hop = this.time.now; if (e.combo > 1) ui.combo(e.combo, x, y - 52); if (e.amount > 1) this.float(x, y - 30, '×' + e.amount, 26, 'item_' + e.crop)
+        if (!e.helper && this.time.now - this.hop > 300) this.hop = this.time.now; if (e.combo > 1) ui.combo(e.combo, x, y - 52); if (e.amount > 1) this.float(x, y - 30, '×' + e.amount, 26, 'item_' + e.crop)
         this.syncPlots(); break
       }
       case 'ripened': sound.dew(); this.fx.emit('ui_dew', plotX(e.plot), plotY(e.plot) - 40, { n: 6, speed: 60, g: 320, s: 0.3, life: 0.7 }); this.syncPlots(); break
@@ -336,7 +347,7 @@ export class ShopScene extends PlaceScene {
     this.plots.forEach((p, i) => {
       if (!p.crop.visible) return
       p.crop.setRotation(calm ? 0 : Math.sin(now * 2.2 + i * 1.7) * 0.025)
-      if (p.stage === 'ripe') { if (!this.tweens.isTweening(p.crop)) { const k = cropFit(p.crop) / ART; p.crop.setScale(k, k * (calm ? 1 : 1 + 0.045 * Math.abs(Math.sin(now * 2.2 + i * 0.6)))) } p.star.setScale((calm ? 0.7 : 0.5 + 0.35 * Math.abs(Math.sin(now * 2.6 + i))) / ART) }
+      if (p.stage === 'ripe') { if (!this.tweens.isTweening(p.crop)) { const k = this.fit(i); p.crop.setScale(k, k * (calm ? 1 : 1 + 0.045 * Math.abs(Math.sin(now * 2.2 + i * 0.6)))) } p.star.setScale((calm ? 0.7 : 0.5 + 0.35 * Math.abs(Math.sin(now * 2.6 + i))) / ART) }
     })
     for (const st of KINDS) {
       const v = this.st[st], open = core.stations.includes(st), jobs = core.s.jobs[st], j = jobs[0], { x, y } = jobPos(st); v.img.setVisible(open)
@@ -352,6 +363,7 @@ export class ShopScene extends PlaceScene {
       if (busy && st !== 'bench' && !calm && time > this.steamAt) { this.steamAt = time + 280; this.fx.emit('fx_steam', stationX[st], 424, { speed: 10, up: 38, life: 1.1, s: 0.5, spread: 22, alpha: 0.6 }) }
     }
     for (const v of this.cust) if (v?.c.active && !v.leaving) { if (!calm) v.body.setScale(GUEST / ART, (GUEST + 0.014 * Math.sin(now * 2.3 + v.base)) / ART); v.showPatience(core.patience(v.order).hearts) }
+    this.moveHam(time, dt)
     if (this.girlUntil && time > this.girlUntil) { this.girlUntil = 0; this.girlH = GIRL; this.frame(this.girl, 'girl_idle') }
     const up = calm ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, (time - this.hop) / 340))), gk = this.girlH / this.girl.frame.height; this.girl.setY(478 - 13 * up).setAngle(-2.5 * up).setOrigin(0.5, 1).setScale(gk, gk * (calm ? 1 : 1 + 0.008 * Math.sin(now * 2)))
     if (!calm) {

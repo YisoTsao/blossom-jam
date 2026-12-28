@@ -3,7 +3,7 @@ import { MARKETS, lineOf, marketNumber, marketRate, marketUse, type MarketId } f
 import { mix, rng } from './rng'
 import { emptyStats } from './save'
 import { Town } from './town'
-import type { BlockReason, CoinSource, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV6, StationId } from './types'
+import type { BlockReason, CoinSource, DecorFx, DecorSlot, GameEvent, Mood, Order, Product, Recipe, RunState, SaveV6, StationId } from './types'
 
 export type Stage = 'empty' | 'sprout' | 'bud' | 'ripe'
 export interface GameOptions { now?: () => number; today?: () => string }
@@ -22,6 +22,7 @@ export class Game {
     this.today = o.today ?? (() => day(this.real()))
     this.town = new Town(this); this.town.start()
     if (this.s.phase === 'MORNING') this.dealMarket()
+    this.on((e) => { if (e.type === 'harvested' || e.type === 'craftCollected' || e.type === 'delivered' || e.type === 'merged' || e.type === 'story') this.codexGifts() })
   }
   get s() { return this.save.run }
   get settings() { return this.save.settings }
@@ -38,15 +39,19 @@ export class Game {
     const s = this.s; s.time += ms
     if (guests && s.phase === 'SERVICE') s.guest += ms
     for (const st of STATIONS) this.collect(st)
+    if (s.helper.mode && s.phase === 'SERVICE' && s.time >= s.helper.at && this.help()) s.helper.at = s.time + BAL.helperMs
   }
 
   // ---- queries ----
   get total() { return ordersForDay(this.s.day) }
   /** Seasonal seeds are sold in their own season, once the town is open. */
   get crops() { return CROPS.filter((c) => c.unlockDay <= this.s.day && (c.season === undefined || (this.town.t.open && c.season === this.town.seasonIndex))) }
-  seedOpen(id: string) { return this.crops.some((c) => c.id === id) && !(id === 'strawberry' && this.s.day === 1 && this.s.ordersDone < 1) }
+  /** This season's rare seed: dear, slow, and only a few a day. A calm way to turn spare coins into petals. */
+  get rareCrop() { return this.town.t.open && this.s.day >= BAL.rareFromDay ? CROPS.find((c) => c.season === this.town.seasonIndex) ?? null : null }
+  get rareLeft() { return this.rareCrop ? BAL.rarePerDay - (this.s.today.rare ?? 0) : 0 }
+  seedOpen(id: string) { return id === 'rare' ? this.rareLeft > 0 : this.crops.some((c) => c.id === id) && !(id === 'strawberry' && this.s.day === 1 && this.s.ordersDone < 1) }
   /** What a seed costs before today's market. */
-  private usualSeed(id: string) { const c = crop(id); return c.season === undefined ? c.seed : Math.max(1, Math.round(c.seed * (1 - this.town.perk('greenhouse')))) }
+  private usualSeed(id: string) { if (id === 'rare') return BAL.rareSeed; const c = crop(id); return c.season === undefined ? c.seed : Math.max(1, Math.round(c.seed * (1 - this.town.perk('greenhouse')))) }
   seedPrice(id: string) { const n = this.usualSeed(id); return this.market === 'seeds' ? Math.max(1, Math.round(n * (1 - BAL.market.seeds))) : n }
   /** Ingredients keep across seasons, so an old recipe stays open while there is something left to use up. */
   recipeOpen(r: Recipe) { return this.s.codex.products.includes(r.id + ':1') && r.season === undefined || (r.unlockDay <= this.s.day && (r.season === undefined || (this.town.t.open && (r.season === this.town.seasonIndex || Object.keys(r.inputs).every((k) => this.have(k) > 0))))) }
@@ -74,14 +79,14 @@ export class Game {
   // ---- garden ----
   /** Plots with something still growing: the only ones water can help. */
   get growing() { return this.s.plots.flatMap((p, i) => (i < this.s.plotCount && p.crop && this.stage(i) !== 'ripe' ? [i] : [])) }
-  plant(i: number, id: string, byHand = true) {
-    const s = this.s, p = s.plots[i], cost = this.seedPrice(id)
+  plant(i: number, id: string, byHand = true, helper = false) {
+    const s = this.s, p = s.plots[i], cost = this.seedPrice(id), rare = id === 'rare', kind = rare ? this.rareCrop?.id ?? '' : id
     if (i >= s.plotCount || p.crop || !this.seedOpen(id)) return false
     if (s.coins < cost) this.rescue()
     if (s.coins < cost) return this.block('seed', id)
-    this.flow(-cost, 'seeds'); s.stats.seeds += cost; s.stats.saved += this.usualSeed(id) - cost; if (byHand) s.lastSeed = id
-    p.crop = id; p.last = id; p.plantedAt = s.time; p.growMs = crop(id).growSec * 1000 * (1 - this.town.perk('fountain')) * (s.sprinkler ? BAL.sprinklerGrowth : 1)
-    this.emit({ type: 'planted', plot: i, crop: id, cost })
+    this.flow(-cost, 'seeds'); s.stats.seeds += cost; s.stats.saved += this.usualSeed(id) - cost; if (rare) s.today.rare = (s.today.rare ?? 0) + 1; else if (byHand) s.lastSeed = id
+    p.crop = kind; p.last = kind; if (rare) p.rare = true; p.plantedAt = s.time; p.growMs = (rare ? BAL.rareGrowSec : crop(id).growSec) * 1000 * (1 - this.town.perk('fountain')) * (1 - this.decorFx('grow')) * (s.sprinkler ? BAL.sprinklerGrowth : 1)
+    this.emit({ type: 'planted', plot: i, crop: kind, cost, ...(helper ? { helper } : {}) })
     return true
   }
   /** Nothing left to sell, grow or make. */
@@ -124,16 +129,17 @@ export class Game {
     return { planted: p.planted, missed: p.missed, cost: p.cost }
   }
   /** combo: how many plots this swipe has harvested so far, including this one. */
-  harvest(i: number, combo: number) {
+  harvest(i: number, combo: number, helper = false) {
     if (this.stage(i) !== 'ripe') return false
     const s = this.s, p = s.plots[i], id = p.crop!, town = this.town
-    p.crop = null; p.last = id
-    let amount = 1
-    if (id === 'apple' && town.seasonIndex === 2 && !s.today.event) { s.today.event = true; amount = 2 }
+    const rare = !!p.rare; p.crop = null; p.last = id; delete p.rare
+    let amount = rare ? BAL.rareYield : 1
+    if (!rare && id === 'apple' && town.seasonIndex === 2 && !s.today.event) { s.today.event = true; amount = 2 }
     s.inventory[id] = this.have(id) + amount
     if (!s.codex.crops.includes(id)) s.codex.crops.push(id)
     s.stats.bestCombo = Math.max(s.stats.bestCombo, combo)
-    this.emit({ type: 'harvested', plot: i, crop: id, combo, amount })
+    this.emit({ type: 'harvested', plot: i, crop: id, combo, amount, ...(helper ? { helper } : {}), ...(rare ? { rare } : {}) })
+    if (rare) town.gain(BAL.rarePetals, 'rare')
     if (combo === BAL.comboForDew) {
       if (s.dewToday < BAL.dewPerDay) { s.dewToday++; s.dew++; s.stats.dew.swipe++; this.emit({ type: 'dew', amount: 1 }) }
       if (town.t.open && town.seasonIndex === 0 && !s.today.event) { s.today.event = true; s.inventory.cherry = this.have('cherry') + 1; this.emit({ type: 'gifted', crop: 'cherry', amount: 1, why: 'spring' }) }
@@ -142,6 +148,17 @@ export class Game {
   }
   /** The button for keyboards and single taps: the same rewards as one long swipe. */
   harvestAll() { let n = 0; for (let i = 0; i < this.s.plotCount; i++) if (this.stage(i) === 'ripe') this.harvest(i, ++n); return n }
+  /** One small job for the hamster: pick what has been ripe for a while, or put the same seed back while there are coins to spare. */
+  private help() {
+    const s = this.s, plots = s.plots.slice(0, s.plotCount), ripe = plots.findIndex((p) => p.crop && s.time >= p.plantedAt + p.growMs + BAL.helperWaitMs)
+    if (ripe >= 0) return this.harvest(ripe, 0, true)
+    if (s.helper.mode < 2) return false
+    const lack = this.lacking(), wish = Object.keys(lack).filter((c) => this.seedOpen(c)).sort((a, b) => lack[b] - lack[a])[0]
+    const i = plots.findIndex((p) => !p.crop && (wish || (p.last && this.seedOpen(p.last)))), id = i < 0 ? '' : wish ?? plots[i].last!
+    return i >= 0 && s.coins - this.seedPrice(id) >= BAL.helperKeep && this.plant(i, id, false, true)
+  }
+  /** How much the decorations in use add up to. Each one says so in the shop; the rest are there to be pretty. */
+  decorFx(kind: DecorFx) { let n = 0; for (const id of Object.values(this.s.decor.equipped)) { const fx = id && decorItem(id).fx; if (fx && fx.kind === kind) n += fx.n } return n }
   /** Two dewdrops ripen one plot. */
   ripen(i: number) {
     const p = this.s.plots[i]; if (!p?.crop || this.stage(i) === 'ripe' || !this.spendDew(BAL.ripenDew)) return false
@@ -198,7 +215,7 @@ export class Game {
   }
   /** Fresh gifts earn the full tip. Later the tip fades to nothing over the same time again; the price stays, and the gift is good for as long as it waits. */
   freshness(p: Product) {
-    const full = BAL.freshSec[recipe(p.recipe).station], age = Math.max(0, this.s.guest - (p.at ?? this.s.guest)) / 1000
+    const full = BAL.freshSec[recipe(p.recipe).station] + this.decorFx('fresh'), age = Math.max(0, this.s.guest - (p.at ?? this.s.guest)) / 1000
     return { full, left: Math.max(0, full - age), tip: age <= full ? 1 : Math.max(0, 2 - age / full) }
   }
   moveShelf(from: number, to: number) { const s = this.s.shelf; if (from === to || !s[from] || s[to] || to >= this.s.shelfOpen) return false; s[to] = s[from]; s[from] = null; this.emit({ type: 'state' }); return true }
@@ -325,7 +342,7 @@ export class Game {
   /** Seconds until the first and the second heart run out. */
   patienceTimes(o: Order): [number, number] {
     const list = o.kind === 'mood' ? null : o.kind === 'big' ? o.items! : [o.recipe!]
-    const fast = (list ? BAL.patienceBase + Math.max(...list.flatMap((r) => Object.keys(recipe(r).inputs)).map((c) => crop(c).growSec)) + (o.kind === 'big' ? recipe(o.items![1]).craftSec : o.kind === 'gift' ? recipe(o.recipe!).craftSec : 0) : BAL.patienceMood) * (1 + this.town.perk('cafe'))
+    const fast = (list ? BAL.patienceBase + Math.max(...list.flatMap((r) => Object.keys(recipe(r).inputs)).map((c) => crop(c).growSec)) + (o.kind === 'big' ? recipe(o.items![1]).craftSec : o.kind === 'gift' ? recipe(o.recipe!).craftSec : 0) : BAL.patienceMood) * (1 + this.town.perk('cafe') + this.decorFx('patience'))
     return [fast, fast * BAL.patienceSlow]
   }
   /** tier 0, 1 or 2 indexes BAL.patienceBonus; hearts runs from 2 down to 0 for the display. Nobody ever leaves. */
@@ -335,9 +352,10 @@ export class Game {
     const tier = t < a ? 0 : t < b ? 1 : 2
     return { tier, bonus: BAL.patienceBonus[tier], hearts: tier === 0 ? 2 - t / a : tier === 1 ? 1 - (t - a) / (b - a) : 0 }
   }
+  get comboSec() { return BAL.comboSec + this.decorFx('combo') }
   /** Quick deliveries in a row; mult is what the next delivery earns. */
   get combo() {
-    const left = this.s.streak ? Math.max(0, BAL.comboSec - (this.s.guest - this.s.lastDeliverAt) / 1000) : 0, n = left > 0 ? this.s.streak : 0
+    const left = this.s.streak ? Math.max(0, this.comboSec - (this.s.guest - this.s.lastDeliverAt) / 1000) : 0, n = left > 0 ? this.s.streak : 0
     return { n, left, mult: Math.min(BAL.comboMax, 1 + BAL.comboStep * n) }
   }
   /** What one gift pays before patience and combo, with the town and today's market. */
@@ -477,7 +495,8 @@ export class Game {
     s.sprinkler = true; this.emit({ type: 'upgraded', what: 'sprinkler' }); return true
   }
   /** A fifth of what the guests paid today, as far as their gifts were fresh. Sales, repairs and gifts from the town do not count. */
-  get tipAmount() { return Math.floor(this.s.stats.jar * BAL.tipShare) }
+  get tipShare() { return BAL.tipShare + this.decorFx('jar') }
+  get tipAmount() { return Math.floor(this.s.stats.jar * this.tipShare + 1e-6) }
   takeTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipTaken) return false; s.stats.tipTaken = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
   /** Dewdrops double the jar: takes it if needed, then adds the same amount again. */
   doubleTip() { const s = this.s; if (s.phase !== 'CLOSING' || s.stats.tipDoubled || !this.spendDew(BAL.tipDew)) return false; this.takeTip(); s.stats.tipDoubled = true; this.flow(this.tipAmount, 'tip'); this.emit({ type: 'upgraded', what: 'tip' }); return true }
@@ -486,11 +505,14 @@ export class Game {
   /** Gardens of nine plots come from version 1 to 3; they go straight to twelve. */
   get plotUpgrade() { const n = this.s.plotCount; return BAL.plotUpgrades.find((u) => u.to > (n === 9 ? 10 : n)) ?? null }
   get shelfUpgrade() { return BAL.shelfUpgrades.find((u) => u.to > this.s.shelfOpen) ?? null }
+  get helperUpgrade() { return BAL.helperUpgrades.find((u) => u.to > this.s.helper.level) ?? null }
+  /** What the hamster should do from now on. */
+  setHelper(mode: number) { const h = this.s.helper; if (mode < 0 || mode > h.level) return false; h.mode = mode; h.at = this.s.time + BAL.helperMs; this.emit({ type: 'state' }); return true }
   get workUpgrade() { return BAL.workUpgrades.find((u) => u.to > this.s.work) ?? null }
   pay(c: number, on: CoinSource) { if (this.s.coins < c) return this.block('coins'); this.flow(-c, on); return true }
-  buy(what: 'plots' | 'shelf' | 'work') {
-    const u = what === 'plots' ? this.plotUpgrade : what === 'shelf' ? this.shelfUpgrade : this.workUpgrade; if (!u || !this.pay(u.price, 'grow')) return false
-    if (what === 'plots') this.s.plotCount = u.to; else if (what === 'shelf') this.s.shelfOpen = u.to; else this.s.work = u.to
+  buy(what: 'plots' | 'shelf' | 'work' | 'helper') {
+    const u = what === 'helper' ? this.helperUpgrade : what === 'plots' ? this.plotUpgrade : what === 'shelf' ? this.shelfUpgrade : this.workUpgrade; if (!u || !this.pay(u.price, 'grow')) return false
+    if (what === 'plots') this.s.plotCount = u.to; else if (what === 'shelf') this.s.shelfOpen = u.to; else if (what === 'work') this.s.work = u.to; else this.s.helper = { level: u.to, mode: u.to, at: this.s.time + BAL.helperMs }
     this.emit({ type: 'upgraded', what }); return true
   }
   chooseDecor(id: string) {
@@ -504,6 +526,16 @@ export class Game {
   get codexShare() {
     const s = this.s, have = s.codex.crops.length + s.codex.products.length + s.codex.stories.length + s.codex.moods.length
     return Math.min(1, have / (CROPS.length + RECIPES.length * 2 + FRIENDS.length * 3 + MOODS.length))
+  }
+  /** Every quarter of the book pays once. Called after anything that can fill a page. */
+  private codexGifts() {
+    const share = Math.floor(this.codexShare * 100 + 1e-6)
+    for (const r of BAL.codexRewards) {
+      if (share < r.at || !this.once('codex/' + r.at)) continue
+      const decor = r.decor && !this.s.decor.owned.includes(r.decor) ? r.decor : undefined, coins = r.decor && !decor ? r.coins ?? 0 : 0
+      if (decor) this.s.decor.owned.push(decor); this.flow(coins, 'codex'); this.s.dew += r.dew ?? 0; this.s.stats.dew.codex += r.dew ?? 0; this.town.gain(r.petals ?? 0, 'codex')
+      this.emit({ type: 'codex', at: r.at, dew: r.dew ?? 0, petals: r.petals ?? 0, coins, decor })
+    }
   }
   static decorForSale() { return DECOR }
   tomorrow() { const d = this.s.day + 1, base = (x: { unlockDay: number; season?: number }) => x.unlockDay === d && x.season === undefined; return { crop: CROPS.find(base) ?? null, recipe: RECIPES.find(base) ?? null } }

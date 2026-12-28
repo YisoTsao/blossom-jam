@@ -4,7 +4,7 @@ import { mix } from './rng'
 import { LOTS, festivalGoal, newTown, readTown, type LotId } from './town'
 import type { CoinSource, DayStats, Job, Order, Product, RunState, SaveV6, Settings, StationId } from './types'
 export const SAVE_VERSION = 6
-export const emptyStats = (from: number): DayStats => ({ from, coins: {}, petal: {}, income: 0, orders: 0, tips: 0, seeds: 0, petals: 0, guests: {}, dew: { orders: 0, friend: 0, swipe: 0, away: 0, fest: 0, market: 0, task: 0, visit: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, tipTaken: false, bestCombo: 0, jar: 0, saved: 0 })
+export const emptyStats = (from: number): DayStats => ({ from, coins: {}, petal: {}, income: 0, orders: 0, tips: 0, seeds: 0, petals: 0, guests: {}, dew: { orders: 0, friend: 0, swipe: 0, away: 0, fest: 0, market: 0, task: 0, visit: 0, codex: 0 }, tipDoubled: false, hearts: 0, delivered: 0, moodRight: 0, tipTaken: false, bestCombo: 0, jar: 0, saved: 0 })
 export const defaultSettings = (): Settings => ({ music: 0.6, sfx: 0.9, reducedMotion: false, highContrast: false, locale: null })
 
 export function newRun(seed: number): RunState {
@@ -16,7 +16,7 @@ export function newRun(seed: number): RunState {
     inventory: {}, bound: 0, shelf: Array(BAL.shelfSlots).fill(null), jobs: { bench: [], pot: [], tea: [] },
     orders: [null, null, null], nextUid: 1, friendship: {},
     decor: { owned: DECOR.filter((d) => d.price === 0 && !d.gift && d.season === undefined).map((d) => d.id), equipped: { awning: 'awning_pink', cloth: 'cloth_plain', lights: 'lights_plain', sign: 'sign_plain' } },
-    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', dates: {}, sprinkler: false, today: {}, paid: [], stats: emptyStats(BAL.startCoins), lastIncome: 0, tutorial: 0, lastSeed: null, market: null, town: newTown(),
+    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', dates: {}, helper: { level: 0, mode: 0, at: 0 }, sprinkler: false, today: {}, paid: [], stats: emptyStats(BAL.startCoins), lastIncome: 0, tutorial: 0, lastSeed: null, market: null, town: newTown(),
   }
 }
 export function newGame(now: number, seed = mix(now, now / 65536)): SaveV6 {
@@ -88,13 +88,14 @@ function readRun(raw: Raw): RunState {
     ...s, seed: num(raw.seed, 1, -Infinity), time, guest: num(raw.guest, 0), day: int(raw.day, 1, 1), phase: ['MORNING', 'SERVICE', 'CLOSING'].includes(raw.phase as string) ? s.phase : 'MORNING',
     ordersDone: int(raw.ordersDone), ordersSpawned: int(raw.ordersSpawned), coins: int(raw.coins), hearts: int(raw.hearts), dew: int(raw.dew), dewToday: int(raw.dewToday), nextUid: int(raw.nextUid, 1, 1), bound: int(raw.bound), lastIncome: int(raw.lastIncome), tutorial: int(raw.tutorial),
     plotCount: [6, 8, 9, 10, 12].includes(s.plotCount) ? s.plotCount : BAL.startPlots, shelfOpen: [4, 6, 8].includes(s.shelfOpen) ? s.shelfOpen : BAL.shelfStart, work: Math.min(3, int(raw.work, 1, 1)), streak: int(raw.streak), lastDeliverAt: num(raw.lastDeliverAt, 0),
-    plots: Array.from({ length: 12 }, (_, i) => { const p = list(raw.plots)[i] as RunState['plots'][number] | undefined; return p && (p.crop === null || cropIds.has(p.crop)) ? { crop: p.crop, plantedAt: Math.min(num(p.plantedAt, time, -Infinity), time), growMs: num(p.growMs, 5000, 1), last: p.last && cropIds.has(p.last) ? p.last : null } : { crop: null, plantedAt: 0, growMs: 1, last: null } }),
+    plots: Array.from({ length: 12 }, (_, i) => { const p = list(raw.plots)[i] as RunState['plots'][number] | undefined; return p && (p.crop === null || cropIds.has(p.crop)) ? { crop: p.crop, plantedAt: Math.min(num(p.plantedAt, time, -Infinity), time), growMs: num(p.growMs, 5000, 1), last: p.last && cropIds.has(p.last) ? p.last : null, ...(p.rare && p.crop ? { rare: true } : {}) } : { crop: null, plantedAt: 0, growMs: 1, last: null } }),
     inventory: counts(raw.inventory), shelf: readShelf(raw.shelf, num(raw.guest, 0)),
     jobs: Object.fromEntries(STATIONS.map((k) => [k, list((raw.jobs as Raw | undefined)?.[k]).filter((j): j is Job => isObj(j) && recipeIds.has(j.recipe as string) && Number.isFinite(j.at) && Number.isFinite(j.ms)).slice(0, 3)])) as Record<StationId, Job[]>,
     orders: [0, 1, 2].map((i) => readOrder(list(raw.orders)[i])), friendship: counts(raw.friendship),
     decor: { owned: [...new Set([...d.decor.owned, ...list(dec.owned) as string[]])], equipped: Object.fromEntries(Object.entries(dec.equipped ?? {}).filter(([, id]) => decorIds.has(id as string))) },
     codex: { crops: list(cod.crops) as string[], products: list(cod.products) as string[], stories: list(cod.stories) as string[], moods: list(cod.moods) as RunState['codex']['moods'] },
     stickers: counts(raw.stickers), wishDate: String(raw.wishDate ?? ''), dates: Object.fromEntries(Object.entries(isObj(raw.dates) ? raw.dates : {}).filter(([, v]) => typeof v === 'string')) as Record<string, string>, sprinkler: !!raw.sprinkler, today: isObj(raw.today) ? raw.today : {}, paid: list(raw.paid).filter((x): x is string => typeof x === 'string'),
+    helper: isObj(raw.helper) ? { level: Math.min(2, int(raw.helper.level)), mode: Math.min(int(raw.helper.level), int(raw.helper.mode)), at: num(raw.helper.at, 0) } : { ...d.helper },
     lastSeed: cropIds.has(raw.lastSeed as string) ? raw.lastSeed as string : null,
     market: isObj(mk) && list(mk.options).length && list(mk.options).every(isMarket) ? { day: int(mk.day), options: mk.options as MarketId[], pick: isMarket(mk.pick) ? mk.pick : null } : null,
     stats: readStats(raw.stats, int(raw.coins)), town: readTown(raw.town),

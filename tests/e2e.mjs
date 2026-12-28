@@ -20,7 +20,7 @@ async function serveNow() {
 }
 try {
   await g.wait(800); await g.shot(pre + '01_open')
-  r.ok('開場直接能玩，沒有視窗擋住', !(await g.has('.veil')))
+  await g.click('.tale [data-v=end]'); await g.wait(400); await g.shot(pre + '01b_shop'); r.ok('跳過開場就直接能玩，沒有視窗擋住', !(await g.has('.veil')))
   await g.swipe([g.plot(0), g.plot(3)], 12); await g.swipe([g.plot(4), g.plot(5)]); await g.wait(400)
   let st = await g.state(); r.ok('滑動連採六朵雛菊', st.inventory.daisy === 6, sec())
   await g.click('[data-a=craft][data-v=spring_posy]'); await g.wait(500); await g.shot(pre + '02_making')
@@ -31,7 +31,7 @@ try {
   r.ok('三單完成後小鎮開放', (await g.state()).town.open, sec()); await g.wait(500); await g.shot(pre + '05_three')
   await g.click('.top[data-v=town]'); await g.until(() => bj.ui.screen === 'town'); await g.wait(1200); await g.shot(pre + '06_town')
   await g.click('.place[data-v=post]'); await g.wait(400); await g.shot(pre + '07_post'); await g.click('[data-a=build]'); await g.wait(450); await g.shot(pre + '08_repair'); await g.wait(1600); await g.shot(pre + '09_repaired')
-  r.ok('免費修好郵局', (await g.state()).town.lots.post === 1, sec())
+  r.ok('修好郵局', (await g.state()).town.lots.post === 1, sec())
   if (await g.has('.note')) await g.click('.note'); else { await g.click('.place[data-v=post]'); await g.click('[data-a=go][data-v=desk]') }
   await g.until(() => bj.ui.screen === 'desk'); await g.wait(900); await g.shot(pre + '10_letter')
   if (await g.has('[data-a=prepare]')) { await g.click('[data-a=prepare]'); await g.until(() => bj.ui.screen === 'shop'); r.ok('材料不夠時帶回花店準備', true); await g.wait(400)

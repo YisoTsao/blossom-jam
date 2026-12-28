@@ -6,11 +6,15 @@ export type DecorSlot = 'awning' | 'cloth' | 'lights' | 'sign' | 'ground' | 'mat
 export type Phase = 'MORNING' | 'SERVICE' | 'CLOSING'
 export interface Crop { id: string; growSec: number; seed: number; unlockDay: number; season?: number }
 export interface Recipe { id: string; station: StationId; craftSec: number; inputs: Record<string, number>; price: number; moods: Mood[]; unlockDay: number; season?: number }
-export interface Decor { id: string; slot: DecorSlot; price: number; theme?: string; gift?: string; season?: number }
+export interface Decor { id: string; slot: DecorSlot; price: number; theme?: string; gift?: string; season?: number; fx?: { kind: DecorFx; n: number } }
+/** patience and grow are shares, jar is added to the tip share, combo and fresh are seconds. */
+export type DecorFx = 'patience' | 'jar' | 'combo' | 'fresh' | 'grow'
 /** away: characters from earlier versions. Their hearts, stories and gifts stay in the book, but they no longer queue. */
 export interface Customer { id: string; moods: Mood[]; gift?: string; accept?: string[]; away?: boolean }
 /** plantedAt and Job.at are play time (RunState.time), so nothing grows while the game is in the background. */
-export interface Plot { crop: string | null; plantedAt: number; growMs: number; last: string | null }
+export interface Plot { crop: string | null; plantedAt: number; growMs: number; last: string | null
+  /** From a rare seed: slower, but a whole armful and extra petals. */
+  rare?: boolean }
 /** bound: made from emergency flowers, so it can be given away but never sold. */
 export interface Product { recipe: string; tier: 1 | 2; bound?: boolean
   /** Guest time when it reached the shelf. Freshness only changes the tip, never the price, and nothing is ever thrown away. */
@@ -31,9 +35,9 @@ export interface Order {
   /** The very first order never runs a patience clock and always pays the same. */
   first?: boolean
 }
-export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number }
+export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number; codex: number }
 /** Every reason coins can move. base to combo are the parts of one payment; before is what an older save could not explain. */
-export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'pal' | 'task' | 'visit'
+export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'pal' | 'task' | 'visit' | 'codex'
 export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number
   /** What the guests paid, counted only as far as each gift was still fresh. The tip jar is a share of this. */
   jar: number
@@ -80,7 +84,9 @@ export interface RunState {
   dates: Record<string, string>
   sprinkler: boolean
   /** Things that happen at most once a day. */
-  today: { rescue?: boolean; event?: boolean; market?: number }
+  today: { rescue?: boolean; event?: boolean; market?: number; rare?: number }
+  /** The hamster: 0 not here yet, 1 picks, 2 also plants again. mode is what the player asks of it, at is when it moves next. */
+  helper: { level: number; mode: number; at: number }
   /** Payments already made, by key. Finished days are dropped, because a closed day can never be replayed. */
   paid: string[]
   stats: DayStats
@@ -113,8 +119,8 @@ export interface SaveV6 {
 }
 export type BlockReason = 'ingredients' | 'station' | 'shelf' | 'coins' | 'seed' | 'dew' | 'wait' | 'growing'
 export type GameEvent =
-  | { type: 'planted'; plot: number; crop: string; cost: number }
-  | { type: 'harvested'; plot: number; crop: string; combo: number; amount: number }
+  | { type: 'planted'; plot: number; crop: string; cost: number; helper?: boolean }
+  | { type: 'harvested'; plot: number; crop: string; combo: number; amount: number; helper?: boolean; rare?: boolean }
   | { type: 'dew'; amount: number; slot?: number }
   | { type: 'rescue'; coins: number }
   | { type: 'gifted'; crop: string; amount: number; why: 'bound' | 'spring' }
@@ -134,6 +140,7 @@ export type GameEvent =
   | { type: 'visit'; step: number; coins: number; dew: number }
   | { type: 'story'; customer: string; step: number; gift?: string }
   | { type: 'sticker'; mood: Mood }
+  | { type: 'codex'; at: number; dew: number; petals: number; coins: number; decor?: string }
   | { type: 'phase'; phase: Phase; restarted?: boolean }
   | { type: 'upgraded'; what: string }
   | { type: 'ripened'; plot: number }

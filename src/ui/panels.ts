@@ -74,7 +74,7 @@ export class Panels {
   /** What all the work is for, with every house and the feast in one place. */
   road() {
     const c = this.town, T = this.s.town, next = c.next, k = next && c.cost(next)
-    return this.frame('road', `<div class="row"><div>${icon('girl_idle', 118)}</div><div><h2>${t('road.title')}</h2><p>${t('road.text')}</p></div></div>
+    return this.frame('road', `<div class="row"><div>${icon('girl_idle', 118)}</div><div><h2>${t(c.finished ? 'road.free' : 'road.title')}</h2><p>${t(c.finished ? 'road.free.text' : 'road.text')}</p></div></div>
     <div class="row sp"><h3>${t('road.lots', { n: c.repaired, m: LOTS.length })}</h3>${k ? `<span class="row tight small">${t('road.next', { x: t('lot.' + next) })}${tag('ui_coin', num(k.coins), 24)}${tag('ui_petal', num(k.petals), 24)}</span>` : ''}</div>
     <div class="seven">${LOTS.map((l) => `<div class="tile ${T.lots[l] ? 'on' : ''}">${icon(`b_${l}${T.lots[l] ? '' : '_ruin'}`, 84)}<span class="small">${t('lot.' + l)}</span></div>`).join('')}</div>
     <div class="box y"><div class="row sp"><b>${t('fest.ready', { s: this.seasonName() })}</b><span>${Math.min(T.points, c.goal)}/${c.goal}</span></div><div class="bar long"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><p class="small">${t(!T.lots.fountain ? 'road.fountain' : c.festivalReady ? 'fest.tonight' : 'fest.how')}</p></div>
@@ -88,6 +88,20 @@ export class Panels {
     <div class="grid three">${crops.map((x) => cell('item_' + x.id, t('seasoncard.seed'), t('crop.' + x.id))).join('')}${recs.map((x) => cell(`prod_${x.id}_1`, t('seasoncard.order'), productName(x.id))).join('')}${cell(prize.id, t('seasoncard.prize'), t('dec.' + prize.id), prize.slot === 'lights' ? 190 : 96)}</div>
     <p class="box s">${t('morning.season.' + SEASONS[i])}</p><p class="small">${t('seasoncard.until', { s: this.seasonName(i) })}</p><div class="row mid">${button('close', '', t('guide.ok'))}</div>`, true, ['#F6B8C1', '#B5D9C0', '#F3C49B', '#BFD3EA'][i])
   }
+  /** How full the book is, and what waits at every quarter. */
+  private shelfOfGifts() {
+    const now = Math.floor(this.core.codexShare * 100 + 1e-6)
+    return `<div class="fill"><span class="nowrap">${t('codex.done', { n: now })}</span><div class="track"><i style="width:${now}%"></i>${BAL.codexRewards.map((r) => { const got = this.s.paid.includes('codex/' + r.at), gift = r.decor ? icon('ui_decor', 28) : r.petals ? icon('ui_petal', 24) + r.petals : icon('ui_dew', 24) + r.dew; return `<span class="mark ${got ? 'on' : ''}" style="left:${r.at}%" aria-label="${r.at}%">${got ? icon('ui_check', 26) : gift}<small>${r.at}%</small></span>` }).join('')}</div></div>`
+  }
+  /** The story is told, and nothing is taken away: the shop goes on for as long as you like. */
+  ending() {
+    const T = this.s.town, i = this.town.seasonIndex, [sky, far, ground] = backsFor('shop', i), at = (n: string, size: number, x: number, y: number) => `<i style="left:${x}px;bottom:${y}px">${icon(n, size)}</i>`
+    const art = ['b_post', 'b_bakery', 'b_cafe', 'b_kitchen'].map((n, k) => at(n, 150, 24 + k * 178, 96)).join('') + at('b_fountain', 150, 292, 34) + ['poppy', 'duck', 'fox', 'mochi', 'lamb'].map((c, k) => at(`cust_${c}_happy`, 100, [30, 132, 454, 556, 650][k], 10)).join('') + at('girl_cheer', 168, 284, 2)
+    return this.frame('tale fin', `<h2>${t('end.title')}</h2><div class="scene">${[sky, far, ground].map((n, k) => `<img class="l${k}" src="${back(n)?.src ?? ''}" alt="">`).join('')}${art}</div><p>${t('end.text')}</p>
+    <div class="row mid wrap">${tag('ui_sun', t('day', { n: this.s.day }), 30)}${tag('ui_basket', t('end.gifts', { n: num(T.total.delivered) }), 30)}${tag('ui_star', t('end.feasts', { n: T.total.festivals }), 30)}</div><p class="small">${t('end.free')}</p><div class="row mid">${button('close', '', t('end.ok'))}</div>`, false, '#F6B8C1')
+  }
+  /** What a decoration does, in the same words everywhere. Most are simply there to be pretty, and say so. */
+  private fx(id: string) { const f = decorItem(id).fx; return f ? t('fx.' + f.kind, { n: f.n < 1 ? pct(f.n) : f.n }) : t('fx.none') }
   /** Everything a friendship leads to, so the next step is always worth looking forward to. */
   private rewards(id: string, st: number) {
     const c = CUSTOMERS.find((x) => x.id === id)!, dark = (k: number) => (k > st ? 'dark' : ''), fav = this.core.favourite(id) ?? c.accept![0]
@@ -106,8 +120,8 @@ export class Panels {
     const s = this.s, st = s.stats, coin = (n: number) => icon('ui_coin', 24) + (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n)), sum = (...k: CoinSource[]) => purseChange(st, k)
     const line = (key: string, n: number, always = false, v = {}) => (n || always ? stat(t('sum.' + key, v), coin(n)) : ''), jar = this.core.tipAmount
     const spent = sum('grow', 'decor', 'repair'), all = purseChange(st)
-    return line('base', sum('base'), true) + line('town', sum('town')) + this.marketLine(sum('market')) + line('pal', sum('pal')) + line('patience', sum('patience'), true) + line('combo', sum('combo'), true) + line('other', sum('sale', 'letter', 'bakery', 'rescue', 'basket')) + line('daily', sum('task', 'visit')) + line('before', sum('before'))
-      + (st.tipTaken ? line(st.tipDoubled ? 'tip2' : 'tip', sum('tip'), true, { p: pct(BAL.tipShare), n: num(st.jar) }) : stat(t('sum.tip', { p: pct(BAL.tipShare), n: num(st.jar) }), t('sum.jar', { n: num(jar) }), 'dim'))
+    return line('base', sum('base'), true) + line('town', sum('town')) + this.marketLine(sum('market')) + line('pal', sum('pal')) + line('patience', sum('patience'), true) + line('combo', sum('combo'), true) + line('other', sum('sale', 'letter', 'bakery', 'rescue', 'basket')) + line('daily', sum('task', 'visit')) + line('codex', sum('codex')) + line('before', sum('before'))
+      + (st.tipTaken ? line(st.tipDoubled ? 'tip2' : 'tip', sum('tip'), true, { p: pct(this.core.tipShare), n: num(st.jar) }) : stat(t('sum.tip', { p: pct(this.core.tipShare), n: num(st.jar) }), t('sum.jar', { n: num(jar) }), 'dim'))
       + line('seeds', sum('seeds'), true) + stat(t('sum.net'), coin(all - spent), 'total') + line('spent', spent) + stat(t('sum.purse', { a: num(st.from), b: num(s.coins) }), coin(all), 'total')
   }
   /** What today's choice brought, in the kind of thing it pays. Shown even when it brought nothing, so the days can be compared. */
@@ -118,8 +132,8 @@ export class Panels {
   }
   private gains() {
     const st = this.s.stats, p = st.petal, d = st.dew, row = (k: string, n = 0) => (n ? stat(t('sum.' + k), '+' + num(n)) : ''), head = (ic: string, k: string, n: number) => stat(`<span class="tag">${icon(ic, 26)}${t(k)}</span>`, '+' + num(n), 'total')
-    return head('ui_petal', 'petals', st.petals) + row('orders', p.order) + row('close', p.day) + row('tasks', (p.quest ?? 0) + (p.event ?? 0)) + (p.market ? stat(t('market.petal'), '+' + p.market) : '') + row('letters', p.letter) + row('games', (p.drop ?? 0) + (p.blocks ?? 0)) + row('before', p.before)
-      + head('ui_dew', 'dew.title', d.orders + d.friend + d.swipe + d.away + d.fest + d.market + d.task + d.visit) + row('close', d.orders) + row('friends', d.friend) + row('swipes', d.swipe) + row('tasks', d.task) + (d.market ? stat(t('market.heart'), '+' + d.market) : '') + row('visit', d.visit) + row('away', d.away) + row('fest', d.fest)
+    return head('ui_petal', 'petals', st.petals) + row('orders', p.order) + row('close', p.day) + row('tasks', (p.quest ?? 0) + (p.event ?? 0)) + (p.market ? stat(t('market.petal'), '+' + p.market) : '') + row('letters', p.letter) + row('games', (p.drop ?? 0) + (p.blocks ?? 0)) + row('rare', p.rare) + row('codex', p.codex) + row('before', p.before)
+      + head('ui_dew', 'dew.title', d.orders + d.friend + d.swipe + d.away + d.fest + d.market + d.task + d.visit + d.codex) + row('close', d.orders) + row('friends', d.friend) + row('swipes', d.swipe) + row('tasks', d.task) + (d.market ? stat(t('market.heart'), '+' + d.market) : '') + row('visit', d.visit) + row('away', d.away) + row('fest', d.fest) + row('codex', d.codex)
   }
   closing() {
     const c = this.core, s = this.s, st = s.stats, tm = c.tomorrow()
@@ -129,7 +143,7 @@ export class Panels {
     <div class="cols three"><div class="box ledger">${this.ledger()}</div>
     <div class="box l"><div class="guests">${guests}</div>${stat(t('sum.hearts'), icon('ui_heart', 24) + '+' + FRIENDS.reduce((a, x) => a + (st.guests[x.id] ?? 0), 0), 'total')}</div>
     <div class="box v ledger">${this.gains()}</div></div>
-    <div class="cols"><div class="box s tipbox"><div class="row tight">${icon('ui_basket', 46)}<div><b>${t('tip.title')}</b><p>${t('tip.desc', { n: num(c.tipAmount * (st.tipDoubled ? 2 : 1)) })}</p>${Math.floor(st.orders * BAL.tipShare) > c.tipAmount ? `<p class="small dim">${t('tip.fresh', { n: Math.floor(st.orders * BAL.tipShare) - c.tipAmount })}</p>` : ''}</div></div><div class="row wrap tips">${st.tipTaken ? (st.tipDoubled ? '' : tag('ui_check', t('tip.got'), 30)) : button('tip', '', icon('ui_coin', 26) + t('tip.take'), 'sm')}${this.pays('tip', BAL.tipDew, st.tipDoubled, t('tip.double', { n: BAL.tipDew }))}</div></div>
+    <div class="cols"><div class="box s tipbox"><div class="row tight">${icon('ui_basket', 46)}<div><b>${t('tip.title')}</b><p>${t('tip.desc', { n: num(c.tipAmount * (st.tipDoubled ? 2 : 1)) })}</p>${Math.floor(st.orders * this.core.tipShare) > c.tipAmount ? `<p class="small dim">${t('tip.fresh', { n: Math.floor(st.orders * this.core.tipShare) - c.tipAmount })}</p>` : ''}</div></div><div class="row wrap tips">${st.tipTaken ? (st.tipDoubled ? '' : tag('ui_check', t('tip.got'), 30)) : button('tip', '', icon('ui_coin', 26) + t('tip.take'), 'sm')}${this.pays('tip', BAL.tipDew, st.tipDoubled, t('tip.double', { n: BAL.tipDew }))}</div></div>
     <div class="box y">${g ? `<b>${t('closing.goal')}</b><div class="row sp"><span>${g.text}</span><span class="row tight">${g.coins + g.petals ? '' : t('lot.free')}${g.coins ? tag('ui_coin', num(g.coins), 26, lack(s.coins, g.coins)) : ''}${g.petals ? tag('ui_petal', num(g.petals), 26, lack(s.town.petals, g.petals)) : ''}</span></div>` : ''}<p class="small">${t('closing.tomorrow')}${tm.crop ? t('crop.' + tm.crop.id) : tm.recipe ? productName(tm.recipe.id) : t('closing.calm')}</p></div></div>
     <div class="row end">${button('night', '', icon('ui_moon', 34) + t('next'))}</div>`, false, '#F6A98F')
   }
@@ -163,23 +177,29 @@ export class Panels {
       <h3>${t('stick.friends')}</h3><div class="grid five">${FRIENDS.map((x) => { const n = c.friendshipStep(x.id) ? 1 : 0; return cell(pile(`cust_${x.id}_happy`, n), t('cust.' + x.id), 'friend/' + x.id, n, t('stick.friend', { n: BAL.friendshipSteps[0] })) }).join('')}</div>
       <h3>${t('codex.stamps')}</h3><div class="grid">${SEASONS.map((_, i) => { const k = Math.floor((s.town.season + 3 - i) / 4); return cell(icon(['item_cherry', 'item_watermelon', 'item_apple', 'item_winterberry'][i], 74, k ? '' : 'dark'), this.seasonName(i), 'stamp/' + i, k, t('stick.stamp', { s: this.seasonName(i) })) }).join('')}</div>`
     }
-    return this.frame('wide', `<div class="row sp head"><h2>${t('codex')}</h2><span>${t('codex.done', { n: Math.floor(c.codexShare * 100) })}</span></div>${this.tabs('codex', ['moods', 'gifts', 'orders', 'friends', 'stickers'].map((k) => [k, t('tab.' + k)]))}<div class="scroll hit">${b}</div>`)
+    return this.frame('wide shelfed', `<div class="row sp head"><h2>${t('codex')}</h2></div>${this.shelfOfGifts()}${this.tabs('codex', ['moods', 'gifts', 'orders', 'friends', 'stickers'].map((k) => [k, t('tab.' + k)]))}<div class="scroll hit">${b}</div>`)
   }
   decor() {
     const c = this.core, s = this.s, tab = this.tab.decor; let b = ''
     if (tab === 'grow') {
       const item = (ic: string, v: 'plots' | 'shelf' | 'work', u: { to: number; price: number } | null) => `<div class="box row sp"><div class="row">${icon(ic, 80)}<div><b>${t('grow.' + v, { n: u?.to ?? (v === 'plots' ? s.plotCount : v === 'shelf' ? s.shelfOpen : s.work) })}</b><p class="small">${t(`grow.${v}.sub`)}</p></div></div>${u ? button('grow', v, tag('ui_coin', num(u.price)), s.coins < u.price ? 'short' : '') : tag('ui_check', t('grow.max'), 34)}</div>`
-      b = item('crop_peony_ripe', 'plots', c.plotUpgrade) + item('prod_strawberry_jam_1', 'shelf', c.shelfUpgrade) + item('station_bench', 'work', c.workUpgrade)
+      b = item('crop_peony_ripe', 'plots', c.plotUpgrade) + item('prod_strawberry_jam_1', 'shelf', c.shelfUpgrade) + item('station_bench', 'work', c.workUpgrade) + this.helper()
     } else {
       const items = DECOR.filter((d) => d.slot === tab), look = items.find((d) => d.id === this.look)
       b = `<div class="grid ${['awning', 'lights', 'cloth'].includes(tab) ? 'three' : ''}">${items.map((d) => {
         const own = s.decor.owned.includes(d.id), on = s.decor.equipped[d.slot as DecorSlot] === d.id, n = d.theme ? Object.values(s.decor.equipped).filter((x) => x && decorItem(x).theme === d.theme).length : 0
         const from = d.gift ? t('decor.gift', { who: t('cust.' + d.gift) }) : d.season !== undefined ? t('decor.season', { s: this.seasonName(d.season) }) : ''
-        return `<button class="tile ${on ? 'on' : ''} ${look === d ? 'look' : ''}" data-a="look" data-v="${d.id}"><span class="pv">${icon(d.id, tab === 'ground' ? 92 : tab === 'sign' || tab === 'mat' ? 150 : 290, !own && from ? 'dark' : '')}</span><b>${t('dec.' + d.id)}</b>${d.theme ? `<span class="small dim">${t('decor.set', { t: t('theme.' + d.theme), n })}</span>` : ''}${on ? tag('ui_check', t('decor.used'), 26) : own ? `<span class="small">${t('decor.own')}</span>` : from ? `<span class="small dim">${from}</span>` : tag('ui_coin', num(d.price), 26, s.coins < d.price ? 'lack' : '')}</button>` }).join('')}</div>`
+        return `<button class="tile ${on ? 'on' : ''} ${look === d ? 'look' : ''}" data-a="look" data-v="${d.id}"><span class="pv">${icon(d.id, tab === 'ground' ? 92 : tab === 'sign' || tab === 'mat' ? 150 : 290, !own && from ? 'dark' : '')}</span><b>${t('dec.' + d.id)}</b><span class="small ${d.fx ? 'fx' : 'dim'}">${this.fx(d.id)}</span>${d.theme ? `<span class="small dim">${t('decor.set', { t: t('theme.' + d.theme), n })}</span>` : ''}${on ? tag('ui_check', t('decor.used'), 26) : own ? `<span class="small">${t('decor.own')}</span>` : from ? `<span class="small dim">${from}</span>` : tag('ui_coin', num(d.price), 26, s.coins < d.price ? 'lack' : '')}</button>` }).join('')}</div>`
       if (look) { const own = s.decor.owned.includes(look.id), on = s.decor.equipped[look.slot] === look.id, buy = !own && look.gift === undefined && look.season === undefined, off = on && (tab === 'ground' || tab === 'mat')
-        b = `<div class="box y row sp preview">${icon(look.id, 200)}<b>${t('dec.' + look.id)}</b>${own ? (on && !off ? tag('ui_check', t('decor.used'), 30) : button('decor', look.id, t(off ? 'decor.off' : 'decor.use'), 'g sm')) : buy ? button('decor', look.id, t('decor.buy') + tag('ui_coin', num(look.price), 26), 'sm ' + (s.coins < look.price ? 'short' : '')) : `<span class="dim">${t('decor.locked')}</span>`}</div>` + b }
+        b = `<div class="box y row sp preview">${icon(look.id, 200)}<div><b>${t('dec.' + look.id)}</b><p class="small">${this.fx(look.id)}</p></div>${own ? (on && !off ? tag('ui_check', t('decor.used'), 30) : button('decor', look.id, t(off ? 'decor.off' : 'decor.use'), 'g sm')) : buy ? button('decor', look.id, t('decor.buy') + tag('ui_coin', num(look.price), 26), 'sm ' + (s.coins < look.price ? 'short' : '')) : `<span class="dim">${t('decor.locked')}</span>`}</div>` + b }
     }
     return this.frame('wide', `<div class="row sp head"><h2>${t('decor')}</h2>${tag('ui_coin', num(s.coins), 34)}</div>${this.tabs('decor', ['grow', 'awning', 'cloth', 'lights', 'sign', 'mat', 'ground'].map((k) => [k, t('decor.' + k)]))}<div class="scroll hit">${b}</div>`, true, '#B5C9B2')
+  }
+  /** The hamster lives with the other improvements. Once hired it can be told what to do, or to rest. */
+  private helper() {
+    const c = this.core, h = this.s.helper, u = c.helperUpgrade, modes = ['helper.rest', 'helper.pick', 'helper.plant'].slice(0, h.level + 1)
+    return `<div class="box row sp helper"><div class="row">${icon('cust_hamster_idle', 80)}<div><b>${t(h.level ? 'helper.name' : 'helper.hire')}</b><p class="small">${t(u ? 'helper.sub.' + u.to : 'helper.sub.max', { n: BAL.helperKeep })}</p></div></div>
+    <span class="row tight">${h.level ? modes.map((k, i) => `<button class="btn ${h.mode === i ? '' : 'g '}sm" data-a="helper" data-v="${i}" aria-pressed="${h.mode === i}">${t(k)}</button>`).join('') : ''}${u ? button('grow', 'helper', tag('ui_coin', num(u.price)), this.s.coins < u.price ? 'short' : '') : ''}</span></div>`
   }
   settings(day: boolean) {
     const s = this.core.settings

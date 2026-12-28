@@ -48,8 +48,8 @@ describe('Q11 flower beds', () => {
 })
 describe('repairs', () => {
   it('open after three deliveries; the flower box is free', () => { const g = make(); expect(g.s.town.open).toBe(false); playDay(g); expect(g.s.town.open).toBe(true); expect(g.town.next).toBe('post'); expect(g.town.build('post')).toBe(true); expect(g.town.stage).toBe(2) })
-  it('need the one before, coins and petals', () => { const g = open(); expect(g.town.build('fountain')).toBe(false); g.town.build('post'); g.s.town.petals = 5; expect(g.town.build('fountain')).toBe(false); g.s.town.petals = 6; g.s.coins = 60; expect(g.town.build('fountain')).toBe(true); expect([g.s.coins, g.s.town.petals]).toEqual([0, 0]) })
-  it('first repairs cost 870 coins and 67 petals, and make the village thrive', () => { expect(TOWN.lots.reduce((a, l) => a + l.coins, 0)).toBe(870); expect(TOWN.lots.reduce((a, l) => a + l.petals, 0)).toBe(67); const g = open(); while (g.town.next) expect(g.town.build(g.town.next)).toBe(true); expect(g.town.stage).toBe(4); expect(g.s.town.extra).toBeTruthy() })
+  it('need the one before, coins and petals', () => { const g = open(); expect(g.town.build('fountain')).toBe(false); g.town.build('post'); g.s.town.petals = 5; expect(g.town.build('fountain')).toBe(false); g.s.town.petals = 6; g.s.coins = 160; expect(g.town.build('fountain')).toBe(true); expect([g.s.coins, g.s.town.petals]).toEqual([0, 0]) })
+  it('first repairs cost 1,990 coins and 67 petals, and make the village thrive', () => { expect(TOWN.lots.reduce((a, l) => a + l.coins, 0)).toBe(1990); expect(TOWN.lots.reduce((a, l) => a + l.petals, 0)).toBe(67); const g = open(); while (g.town.next) expect(g.town.build(g.town.next)).toBe(true); expect(g.town.stage).toBe(4); expect(g.s.town.extra).toBeTruthy() })
 })
 describe('letters', () => {
   it('one a day, in order, each remembers its answer and pays once', () => {

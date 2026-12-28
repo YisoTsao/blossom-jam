@@ -2,12 +2,12 @@
   "openAfterOrders": 3,
   "lots": [
     { "id": "post", "coins": 30, "petals": 3, "needs": null, "perks": [0, 1, 2], "old": 2 },
-    { "id": "fountain", "coins": 60, "petals": 6, "needs": "post", "perks": [0, 0.05, 0.1], "old": 0.05 },
-    { "id": "kitchen", "coins": 90, "petals": 8, "needs": "post", "perks": [0, 0.1, 0.15], "old": 0 },
-    { "id": "greenhouse", "coins": 90, "petals": 8, "needs": "post", "perks": [0, 0.2, 0.4], "old": 0 },
-    { "id": "mill", "coins": 150, "petals": 12, "needs": "fountain", "perks": [0.1, 0.14, 0.18], "old": 0.08 },
-    { "id": "bakery", "coins": 200, "petals": 14, "needs": "mill", "perks": [0, 0.04, 0.08], "old": 0.04 },
-    { "id": "cafe", "coins": 250, "petals": 16, "needs": "fountain", "perks": [0.15, 0.22, 0.3], "old": 0.12 }
+    { "id": "fountain", "coins": 160, "petals": 6, "needs": "post", "perks": [0, 0.05, 0.1], "old": 0.05 },
+    { "id": "kitchen", "coins": 220, "petals": 8, "needs": "post", "perks": [0, 0.1, 0.15], "old": 0 },
+    { "id": "greenhouse", "coins": 220, "petals": 8, "needs": "post", "perks": [0, 0.2, 0.4], "old": 0 },
+    { "id": "mill", "coins": 340, "petals": 12, "needs": "fountain", "perks": [0.1, 0.14, 0.18], "old": 0.08 },
+    { "id": "bakery", "coins": 460, "petals": 14, "needs": "mill", "perks": [0, 0.04, 0.08], "old": 0.04 },
+    { "id": "cafe", "coins": 560, "petals": 16, "needs": "fountain", "perks": [0.15, 0.22, 0.3], "old": 0.12 }
   ],
   "upgradeCoins": [400, 900], "upgradePetals": [20, 30],
   "oldSeasonBonus": 0.1,

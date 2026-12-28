@@ -16,7 +16,7 @@ import { esc, giving, list, needs, num } from './html'
 import { Panels, TALE, marketIcon, taskIcon, taskText, type Guide } from './panels'
 import { Places, topButton } from './places'
 
-type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'intro' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'feast' | 'over' | 'sureRun' | 'rules' | 'merge' | 'guide' | 'opening' | 'road' | 'seasoncard'
+type Overlay = 'codex' | 'decor' | 'settings' | 'closing' | 'morning' | 'story' | 'intro' | 'basket' | 'night' | 'dew' | 'sureReset' | 'sureDay' | 'lot' | 'board' | 'festival' | 'feast' | 'over' | 'sureRun' | 'rules' | 'merge' | 'guide' | 'opening' | 'road' | 'seasoncard' | 'ending'
 /** What main.ts does for the interface: scenes, storage and leaving. */
 export interface Host {
   load(s: Screen): Promise<unknown>; show(s: Screen): void; restart(g: 'drop' | 'blocks'): void; shaken(): void; blocksChanged(): void
@@ -24,7 +24,7 @@ export interface Host {
   save(): void; wipe(): void; motion(calm: boolean): void
 }
 /** The guest waits while these are open, and CrazyGames hears that play has stopped. */
-const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'dew', 'feast', 'guide', 'opening', 'road', 'seasoncard']
+const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'dew', 'feast', 'guide', 'opening', 'road', 'seasoncard', 'ending']
 const STAY: Overlay[] = ['closing', 'morning', 'night', 'over', 'feast', 'basket']
 
 const kindOf = (o: Order): Guide => (o.wish ? 'wish' : o.pal ? 'pal' : o.kind)
@@ -155,7 +155,7 @@ export class UI {
   private onEvent(e: GameEvent) {
     const s = this.core.s
     switch (e.type) {
-      case 'harvested': track('first_harvest'); break
+      case 'harvested': track('first_harvest'); if (e.rare) this.toast(t('rare.got', { n: e.amount, x: t('crop.' + e.crop), m: BAL.rarePetals }), 'ui_petal'); break
       case 'craftStarted': track('first_craft'); if (s.day === 1 && s.tutorial >= 4 && s.tutorial < 7) this.drawer = 'seed'; break
       case 'partial': this.toast(t('toast.partial')); break
       case 'refused': { const o = s.orders[e.slot]; if (o) this.toast(o.kind === 'mood' ? t('wrong.' + o.mood) : t('toast.wrong', { x: this.wantText(o) })); break }
@@ -173,6 +173,7 @@ export class UI {
         setTimeout(() => this.host.save(), 0); break
       case 'story': this.panels.stories.push(e); break
       case 'visit': track('visit', { step: e.step }); this.toast(t(e.dew ? 'visit.toastDew' : 'visit.toast', { s: e.step, n: e.coins, d: e.dew }), 'ui_coin'); setTimeout(() => this.host.save(), 0); break
+      case 'codex': this.sound.fanfare(); this.toast(t('codex.gift', { n: e.at, x: [e.dew && t('codex.gift.dew', { n: e.dew }), e.petals && t('codex.gift.petals', { n: e.petals }), e.coins && t('codex.gift.coins', { n: e.coins }), e.decor && t('dec.' + e.decor)].filter(Boolean).join('') }), e.decor ? 'ui_decor' : e.petals ? 'ui_petal' : 'ui_dew'); setTimeout(() => this.host.save(), 0); break
       case 'sticker': this.toast(t('toast.sticker'), 'mood_' + e.mood); this.sound.fanfare(); break
       case 'blocked':
         this.sound.no(); if (e.reason === 'dew') break // the button that asked opens the help panel
@@ -211,7 +212,8 @@ export class UI {
       // shop
       case 'drawer': this.sound.tap(); this.setDrawer(v as 'seed' | 'recipe'); break
       case 'slide': this.hud.querySelector('.cards')?.scrollBy({ left: Number(v) * 400, behavior: c.settings.reducedMotion ? 'auto' : 'smooth' }); break
-      case 'seed': this.seedId = v; this.setWater(false); this.sound.tap(); this.renderHud(); break
+      case 'seed': if (v === 'rare') { if (!c.rareLeft) { this.sound.no(); this.toast(t('rare.none')); break } this.toast(t('rare.how', { x: t('crop.' + c.rareCrop!.id), n: BAL.rareYield, m: BAL.rarePetals, s: BAL.rareGrowSec }), 'ui_petal') }
+        this.seedId = v; this.setWater(false); this.sound.tap(); this.renderHud(); break
       case 'plantfor': this.seedId = v; this.closePop(); this.setDrawer('seed'); this.sound.tap(); this.pulse(`[data-a=seed][data-v=${v}]`); break
       case 'craft': {
         if (this.paused()) return
@@ -252,7 +254,8 @@ export class UI {
       case 'tab': { const [k, x] = v.split('.'); this.panels.tab[k as 'codex' | 'decor'] = x; this.panels.look = null; this.sound.tap(); this.renderLayer(); const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = 0; break }
       case 'look': this.panels.look = v; this.sound.tap(); this.renderLayer(); this.layer.querySelector('.scroll')?.scrollTo({ top: 0 }); break
       case 'decor': c.chooseDecor(v); break
-      case 'grow': c.buy(v as 'plots' | 'shelf' | 'work'); break
+      case 'grow': c.buy(v as 'plots' | 'shelf' | 'work' | 'helper'); break
+      case 'helper': if (c.setHelper(Number(v))) { this.sound.tap(); this.renderLayer(); this.host.save() } break
       case 'merge': { const p = this.pair; this.close(); if (p) c.merge(...p); break }
       case 'teach': s.tutorial = Math.min(s.tutorial, s.ordersDone || s.day > 1 ? 4 : 0); this.stack = []; this.renderLayer(); this.touchedAt = -1e9; this.play(); this.toast(t('toast.teach')); break
       // places
@@ -337,7 +340,9 @@ export class UI {
     this.put('tabs', tabs, (['seed', 'recipe'] as const).map((d) => `<button class="${this.drawer === d ? 'on' : ''}" data-a="drawer" data-v="${d}" aria-pressed="${this.drawer === d}">${icon(d === 'seed' ? 'item_daisy' : 'prod_spring_posy_1', 30)}${t('drawer.' + d)}${d === 'recipe' && can && this.drawer !== d ? '<i class="dot"></i>' : ''}</button>`).join(''))
     const old = drawer.querySelector('.cards')?.scrollLeft ?? 0, was = this.keys.which
     const locked = (x: { unlockDay: number }) => `<div class="card locked">${icon('ui_lock', 34)}<span>${t('codex.day', { n: x.unlockDay })}</span></div>`
-    const seeds = () => CROPS.filter((x) => x.season === undefined || c.seedOpen(x.id)).map((x) => c.seedOpen(x.id) ? `<button class="card ${this.seedId === x.id ? 'on' : ''} ${s.coins < c.seedPrice(x.id) ? 'poor' : ''}" data-a="seed" data-v="${x.id}" aria-label="${t('crop.' + x.id)}, ${t('codex.seed', { n: c.seedPrice(x.id) })}, ${c.have(x.id)}">${icon('item_' + x.id, 52)}${x.season === undefined ? '' : `<i class="only">${t('only.' + SEASONS[x.season])}</i>`}<i class="count">${c.have(x.id)}</i><b>${icon('ui_coin', 22)}${c.seedPrice(x.id)}</b></button>` : x.unlockDay > s.day ? locked(x) : `<div class="card locked">${icon('item_' + x.id, 44, 'dark')}</div>`).join('')
+    // One more card from the fourth day on: this season's rare seed, with how many are left today.
+    const rare = () => { const x = c.rareCrop, n = c.rareLeft; return !x ? '' : `<button class="card rare ${this.seedId === 'rare' ? 'on' : ''} ${!n || s.coins < c.seedPrice('rare') ? 'poor' : ''}" data-a="seed" data-v="rare" ${n ? '' : 'aria-disabled="true"'} aria-label="${t('crop.rare', { x: t('crop.' + x.id) })}, ${t('codex.seed', { n: c.seedPrice('rare') })}">${icon('item_' + x.id, 50)}<i class="only">${t('rare.tag')}</i><i class="count">${n}</i><b>${n ? icon('ui_coin', 22) + c.seedPrice('rare') : t('rare.tomorrow')}</b></button>` }
+    const seeds = () => CROPS.filter((x) => x.season === undefined || c.seedOpen(x.id)).map((x) => c.seedOpen(x.id) ? `<button class="card ${this.seedId === x.id ? 'on' : ''} ${s.coins < c.seedPrice(x.id) ? 'poor' : ''}" data-a="seed" data-v="${x.id}" aria-label="${t('crop.' + x.id)}, ${t('codex.seed', { n: c.seedPrice(x.id) })}, ${c.have(x.id)}">${icon('item_' + x.id, 52)}${x.season === undefined ? '' : `<i class="only">${t('only.' + SEASONS[x.season])}</i>`}<i class="count">${c.have(x.id)}</i><b>${icon('ui_coin', 22)}${c.seedPrice(x.id)}</b></button>` : x.unlockDay > s.day ? locked(x) : `<div class="card locked">${icon('item_' + x.id, 44, 'dark')}</div>`).join('') + rare()
     const crafts = () => { const l = RECIPES.filter((r) => c.recipeOpen(r) && c.stations.includes(r.station)), next = RECIPES.find((r) => r.season === undefined && !l.includes(r) && r.unlockDay > s.day); return l.map((r) => `<button class="card recipe r${Object.keys(r.inputs).length} ${c.canCraft(r) ? '' : 'dim'} ${want.includes(r.id) ? 'want' : ''}" data-a="craft" data-v="${r.id}" aria-label="${productName(r.id)}, ${t('recipe.info', { n: c.fullPrice(r), s: +(c.craftMs(r) / 1000).toFixed(1) })}">${icon(`prod_${r.id}_1`, 46)}<span class="needs n${Object.keys(r.inputs).length}">${needs(c, r.id, 20)}</span><b>${icon('ui_coin', 20)}${c.fullPrice(r)}<em>${t('sec', { n: +(c.craftMs(r) / 1000).toFixed(1) })}</em></b></button>`).join('') + (next ? locked(next) : '') }
     if (this.put('drawer', drawer, `<div class="cards hit">${this.drawer === 'seed' ? seeds() : crafts()}</div>`)) { const el = drawer.querySelector('.cards')!; if (was === this.drawer) el.scrollLeft = old; this.keys.which = this.drawer; const more = el.scrollWidth > el.clientWidth + 8; drawer.classList.toggle('more', more); if (more) drawer.insertAdjacentHTML('beforeend', `<button class="slide l" data-a="slide" data-v="-1" aria-label="‹">‹</button><button class="slide r" data-a="slide" data-v="1" aria-label="›">›</button>`) }
     const to = s.phase === 'SERVICE' ? this.receiver() : -1, o = s.orders[to], gift = o && o.kind !== 'mood' ? s.shelf[c.matches(to)[0]] : null
@@ -346,7 +351,7 @@ export class UI {
     this.put('send', send, `${line}<button class="btn deliver ${o ? 'ready' : ''}" data-a="deliver" data-v="" aria-label="${t('deliver')}${o ? ': ' + t('cust.' + o.customer) + (gift ? ', ' + productName(gift.recipe, gift.tier) : '') : ''}">${o ? `<span class="handto">${gift ? icon(`prod_${gift.recipe}_${gift.tier}`, 50) : icon('mood_' + o.mood, 46)}<em>›</em>${icon(`cust_${o.customer}_idle`, 54)}</span>` : icon('ui_basket', 50)}<span>${t(o?.kind === 'mood' ? 'deliver.choose' : 'deliver')}</span></button>`)
     // Today at a glance: three tasks and the market. A tap opens the notice board; nothing here ever interrupts.
     const mk = c.market
-    const T = s.town, goal = `<button class="chips goal" data-a="open" data-v="road" aria-label="${t('road.title')}: ${t('road.lots', { n: c.town.repaired, m: LOTS.length })}, ${t('fest.ready', { s: '' })} ${T.points}/${c.town.goal}"><span>${icon('m_post', 34)}${c.town.repaired}/${LOTS.length}</span><span>${icon('ui_petal', 26)}${t('road.feast')}<span class="bar"><i style="width:${Math.min(100, Math.round((T.points / c.town.goal) * 100))}%"></i></span></span></button>`
+    const T = s.town, goal = `<button class="chips goal" data-a="open" data-v="road" aria-label="${t('road.title')}: ${t('road.lots', { n: c.town.repaired, m: LOTS.length })}, ${t('fest.ready', { s: '' })} ${T.points}/${c.town.goal}"><span>${icon('m_post', 34)}${c.town.finished ? t('road.freeShort') : `${c.town.repaired}/${LOTS.length}`}</span><span>${icon('ui_petal', 26)}${t('road.feast')}<span class="bar"><i style="width:${Math.min(100, Math.round((T.points / c.town.goal) * 100))}%"></i></span></span></button>`
     this.put('notes', notes, goal + (s.ordersDone || s.day > 1 ? `<button class="chips" data-a="open" data-v="board" aria-label="${t('board.daily')}: ${s.town.tasks.map((q) => `${taskText(q)} ${q.have}/${q.goal}`).join(', ')}">${s.town.tasks.map((q) => `<span class="${q.done ? 'done' : ''}">${icon(taskIcon[q.kind], 30)}${q.done ? icon('ui_check', 24) : `${q.have}/${q.goal}`}</span>`).join('')}</button>${mk ? `<div class="chips mkt" title="${t('market.' + mk)}" aria-label="${t('market.today', { x: t('market.' + mk) })}"><span>${icon(marketIcon(mk, c.town.seasonIndex), 30)}${mk === 'seeds' ? '−' : '+'}${BAL.market[mk] < 1 ? Math.round(BAL.market[mk] * 100) + '%' : BAL.market[mk]}</span></div>` : ''}` : ''))
     this.put('save', save, this.saveState === 'failed' ? `<button class="pill warn" data-a="retry" data-v="">${t('save.failed')}</button>` : this.saveState === 'practice' ? `<div class="pill warn">${t('save.practice')}</div>` : '')
   }
@@ -386,7 +391,7 @@ export class UI {
     this.el.classList.toggle('calm', this.core.settings.reducedMotion); this.el.classList.toggle('asleep', top === 'night')
     if (!top) { this.keys.layer = ''; this.layer.innerHTML = ''; return }
     const old = this.layer.querySelector('.scroll')?.scrollTop ?? 0, same = this.keys.layer === top, game = this.screen as 'drop' | 'blocks'
-    const html = { codex: () => p.codex(), decor: () => p.decor(), settings: () => p.settings(this.core.canRestart && this.screen === 'shop'), closing: () => p.closing(), morning: () => p.morning(), story: () => p.story(), intro: () => p.intro(), basket: () => p.basketPanel(), dew: () => p.dewPanel(), sureReset: () => p.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => p.sure('sure.day', t('sure.dayDesc'), 'restart', 'sure.dayYes'), lot: () => p.lotPanel(), board: () => p.board(), festival: () => p.festival(), feast: () => p.feastPanel(), over: () => p.over(game), rules: () => p.rules(game), sureRun: () => p.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => p.night(), merge: () => p.merge(this.pair?.[0] ?? 0), guide: () => p.guidePanel(), opening: () => p.opening(), road: () => p.road(), seasoncard: () => p.seasonCard() }[top]()
+    const html = { codex: () => p.codex(), decor: () => p.decor(), settings: () => p.settings(this.core.canRestart && this.screen === 'shop'), closing: () => p.closing(), morning: () => p.morning(), story: () => p.story(), intro: () => p.intro(), basket: () => p.basketPanel(), dew: () => p.dewPanel(), sureReset: () => p.sure('sure.reset', t('sure.resetDesc'), 'reset', 'sure.resetYes'), sureDay: () => p.sure('sure.day', t('sure.dayDesc'), 'restart', 'sure.dayYes'), lot: () => p.lotPanel(), board: () => p.board(), festival: () => p.festival(), feast: () => p.feastPanel(), over: () => p.over(game), rules: () => p.rules(game), sureRun: () => p.sure('sure.run', t('sure.runDesc'), 'round', 'sure.runYes', this.screen), night: () => p.night(), merge: () => p.merge(this.pair?.[0] ?? 0), guide: () => p.guidePanel(), opening: () => p.opening(), road: () => p.road(), seasoncard: () => p.seasonCard(), ending: () => p.ending() }[top]()
     const f = same ? (document.activeElement as HTMLElement | null) : null, sel = f && this.layer.contains(f) && f.dataset.a ? `[data-a="${f.dataset.a}"][data-v="${f.dataset.v ?? ''}"]` : ''
     this.layer.innerHTML = html; this.keys.layer = top
     if (same) { const q = this.layer.querySelector<HTMLElement>('.panel'); if (q) q.style.animation = 'none'; const sc = this.layer.querySelector('.scroll'); if (sc) sc.scrollTop = old; if (sel) this.layer.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }) }
@@ -394,11 +399,12 @@ export class UI {
 
   // ---- every frame: combo timer, end of the day, and the first-minute coach ----
   tick() {
-    const s = this.core.s, now = performance.now()
+    const c0 = this.core, s = c0.s, now = performance.now()
     if (this.dayEndsAt && now > this.dayEndsAt && !this.stack.length && this.screen === 'shop' && !this.moving) { this.dayEndsAt = 0; this.core.closeShop() }
     // Growing and patience change without any event, so the buttons that depend on them are checked here.
     if (s.phase === 'SERVICE' && this.screen === 'shop' && now > this.pulseAt) { this.pulseAt = now + 200; const to = this.receiver(), n = this.core.growing.length, key = `${n}/${s.orders[to]?.uid ?? -1}/${s.plots.filter((p) => p.crop).length}`; if (key !== this.pulseKey) { this.pulseKey = key; if (this.watering && !n) this.setWater(false); else { this.renderHud(); if (this.watering) this.renderPop() } } }
     if (this.stack.at(-1) === 'opening' && now - this.pageAt > 4200) this.turnPage()
+    if (now > this.guideAt && c0.town.finished && !s.paid.includes('ending') && (this.screen === 'shop' || this.screen === 'town') && s.phase !== 'MORNING' && !this.stack.length && !this.card && !this.moving && !this.party && !this.busy) { c0.once('ending'); this.open('ending'); this.sound.fanfare(); track('ending', { day: s.day }); this.host.save() }
     if (now > this.guideAt) { this.guideAt = now + 250; this.explain() }
     const cb = this.core.combo, bar = this.hud.children[7] as HTMLElement
     this.put('streak', bar, cb.n && s.phase === 'SERVICE' ? `<div class="pill"><span>${t('combo.next', { n: cb.n, m: cb.mult.toFixed(1) })}</span><div class="bar"><i style="width:${Math.ceil(cb.left / BAL.comboSec * 20) * 5}%"></i></div></div>` : '')

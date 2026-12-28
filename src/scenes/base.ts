@@ -28,8 +28,12 @@ export abstract class PlaceScene extends Phaser.Scene {
   img(x: number, y: number, name: string, s = 1) { const n = this.key(name), f = frameOf(n)!; return this.add.image(x, y, 'a' + f.page, n).setScale(s / ART) }
   frame(i: Img, name: string) { const n = this.key(name); if (i.frame.name !== n) i.setTexture('a' + frameOf(n)!.page, n) }
   setQuality(k: number) { this.k = k; if (this.cameras?.main) this.cameras.main.setZoom(k) }
+  /** Atlases that arrive later join here. */
+  private addPages() { pages.forEach((im, i) => { if (this.textures.exists('a' + i)) return; const tx = this.textures.addImage('a' + i, im)!; for (const [n, [x, y, w, h]] of framesOnPage(i)) tx.add(n, 0, x, y, w, h) }) }
+  /** True once the picture can be drawn. */
+  protected ready(name: string) { const p = frameOf(name)!.page; if (!pages[p]) return false; if (!this.textures.exists('a' + p)) this.addPages(); return true }
   create() {
-    pages.forEach((im, i) => { if (this.textures.exists('a' + i)) return; const tx = this.textures.addImage('a' + i, im)!; for (const [n, [x, y, w, h]] of framesOnPage(i)) tx.add(n, 0, x, y, w, h) })
+    this.addPages()
     this.cameras.main.setOrigin(0, 0).setZoom(this.k)
     this.fx = new Particles(this, 500)
     this.build(); this.bindInput(); this.show()

@@ -20,7 +20,7 @@ export async function open(browser, url, { w = 1280, h = 720, locale = 'zh-TW', 
   if (init) await ctx.addInitScript(init)
   if (save) await ctx.addInitScript(([k, s]) => { if (!localStorage.getItem(k) && !sessionStorage.getItem('seeded')) { localStorage.setItem(k, s); sessionStorage.setItem('seeded', '1') } }, [OLD, save])
   // 首次說明卡、開場與來訪小禮會蓋住畫面；只有專門測它們的流程才用 cards: true。
-  const quiet = () => page.evaluate(() => { const v = window.bj.core.save; v.seen = [...new Set([...v.seen, 'opening', 'item', 'mood', 'big', 'gift', 'wish', 'pal', ...Array.from({ length: 12 }, (_, i) => 'season/' + i)])]; v.visit.day = 1e6; if (document.querySelector('.tale')) window.bj.ui.act('tale', 'end', document.body) })
+  const quiet = () => page.evaluate(() => { const v = window.bj.core.save; v.seen = [...new Set([...v.seen, 'opening', 'item', 'mood', 'big', 'gift', 'wish', 'pal', ...Array.from({ length: 12 }, (_, i) => 'season/' + i)])]; v.visit.day = 1e6; v.run.paid.push('ending'); if (document.querySelector('.tale')) window.bj.ui.act('tale', 'end', document.body) })
   const booted = async () => { await page.waitForFunction(() => window.bj && !document.getElementById('boot'), null, { timeout: 25000 }); if (!cards) await quiet() }
   await page.goto(url + '?debug' + query); if (ready) await booted()
   const s = Math.min(w / 1280, h / 720), ox = (w - 1280 * s) / 2, oy = (h - 720 * s) / 2, X = (x) => ox + x * s, Y = (y) => oy + y * s

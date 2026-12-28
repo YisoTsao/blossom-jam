@@ -6,9 +6,9 @@
   "giftFromDay": 5, "giftEvery": 5, "giftMultiplier": 2.2,
   "starFromDay": 3, "seasonOrderChance": 0.25,
   "quickSellMultiplier": 0.5,
-  "shelfSlots": 8, "shelfStart": 4, "shelfUpgrades": [{ "to": 6, "price": 90 }, { "to": 8, "price": 200 }], "maxCustomers": 3,
-  "plotUpgrades": [{ "to": 8, "price": 70 }, { "to": 10, "price": 160 }, { "to": 12, "price": 320 }],
-  "workUpgrades": [{ "to": 2, "price": 100 }, { "to": 3, "price": 240 }],
+  "shelfSlots": 8, "shelfStart": 4, "shelfUpgrades": [{ "to": 6, "price": 150 }, { "to": 8, "price": 340 }], "maxCustomers": 3,
+  "plotUpgrades": [{ "to": 8, "price": 120 }, { "to": 10, "price": 280 }, { "to": 12, "price": 520 }],
+  "workUpgrades": [{ "to": 2, "price": 220 }, { "to": 3, "price": 480 }],
   "comboForDew": 5, "dewPerDay": 4,
   "marketDay": 10, "marketOrders": 3, "marketPetals": 5,
   "featuredFromDay": 11, "featuredEvery": 5,
@@ -25,5 +25,8 @@
   "freshSec": { "bench": 90, "pot": 180, "tea": 180 },
   "taskCoins": 10, "taskCoinsPerDay": 2, "taskCoinsMax": 40, "taskPetals": 4, "taskDew": 1,
   "visitCoins": [10, 15, 20, 25, 30, 40, 50], "visitDew": [0, 0, 1, 1, 1, 1, 2],
+  "helperUpgrades": [{ "to": 1, "price": 1500 }, { "to": 2, "price": 2600 }], "helperMs": 2400, "helperWaitMs": 3000, "helperKeep": 40,
+  "rareFromDay": 4, "rarePerDay": 2, "rareSeed": 45, "rareGrowSec": 30, "rareYield": 4, "rarePetals": 6,
+  "codexRewards": [{ "at": 25, "dew": 5 }, { "at": 50, "petals": 20 }, { "at": 75, "decor": "lights_golden", "coins": 350 }, { "at": 100, "dew": 20 }],
   "linesPerMood": 6
 }
