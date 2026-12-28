@@ -12,6 +12,7 @@
     "test": "vitest run",
     "build": "bun run typecheck && vite build",
     "build:single": "bun run typecheck && vite build --mode single",
+    "build:preview": "bun run typecheck && vite build --mode preview",
     "acceptance": "bun tests/acceptance.mjs",
     "e2e": "bun tests/e2e.mjs",
     "e2e:town": "bun tests/town.mjs",

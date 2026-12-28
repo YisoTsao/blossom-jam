@@ -7,6 +7,7 @@ import { newGame } from './core/save'
 import type { SaveV6 } from './core/types'
 import { pickLocale, setLocale, t } from './i18n'
 import { analytics, createPlatform, track } from './platform'
+import { BAR, PREVIEW, finished, inMemory, previewBar } from './preview'
 import { BlocksScene } from './scenes/BlocksScene'
 import { DeskScene } from './scenes/DeskScene'
 import { DropScene } from './scenes/DropScene'
@@ -39,12 +40,12 @@ async function openSave(store: Store): Promise<{ save: SaveV6; known: boolean }>
 }
 
 async function boot() {
-  const platform = await createPlatform(); platform.loadingStart(); setLocale(pickLocale(platform.locale))
+  const platform = PREVIEW ? inMemory(await createPlatform()) : await createPlatform(); platform.loadingStart(); setLocale(pickLocale(platform.locale))
   const lost = () => { stopped = true; store.stop(); void gate('tab.moved', t('tab.movedText'), [{ id: 'here', label: t('tab.here') }]).then(() => location.reload()) }
   let stopped = false
   const store = new Store(platform, clock.now)
-  if (!(await claimTab(lost))) { await gate('tab.other', t('tab.otherText'), [{ id: 'here', label: t('tab.here') }]); if (!(await claimTab(lost, true))) await freeze() }
-  const { save: first, known } = await openSave(store)
+  if (!PREVIEW && !(await claimTab(lost))) { await gate('tab.other', t('tab.otherText'), [{ id: 'here', label: t('tab.here') }]); if (!(await claimTab(lost, true))) await freeze() }
+  const { save: first, known } = PREVIEW ? { save: finished(clock.now()), known: true } : await openSave(store)
   setLocale(first.settings.locale ?? pickLocale(platform.locale))
   await loadAssets(backsFor('shop', first.run.town.season), (k) => { $('bar').style.width = Math.round(k * 100) + '%' })
   const core = new Game(first, { now: clock.now }), scene = new ShopScene(), sound = new Sound()
@@ -92,7 +93,7 @@ async function boot() {
     save, motion, wipe() { stopped = true; store.reset(core.save); location.reload() },
   }
   const fit = () => {
-    const s = Math.min(innerWidth / 1280, innerHeight / 720), x = (innerWidth - 1280 * s) / 2, y = (innerHeight - 720 * s) / 2
+    const tall = innerHeight - BAR, s = Math.min(innerWidth / 1280, tall / 720), x = (innerWidth - 1280 * s) / 2, y = BAR + (tall - 720 * s) / 2
     $('stage').style.transform = `translate(${x}px,${y}px) scale(${s})`; $('stage').classList.toggle('tiny', s < 0.66); $('stage').classList.toggle('phone', s < 0.6)
     Object.assign($('canvas').style, { left: x + 'px', top: y + 'px', width: 1280 * s + 'px', height: 720 * s + 'px' })
     const q = quality(); if (q !== k) { k = q; game.scale.resize(1280 * k, 720 * k); for (const p of Object.values(scenes)) p.setQuality(k) }
@@ -122,9 +123,10 @@ async function boot() {
       const basket = known ? core.offlineBasket() : null; if (basket) ui.offerBasket(basket); else core.touch()
       // The opening comes before anything counts as play.
       if (!core.save.seen.includes('opening')) { if (core.s.day === 1 && !core.s.ordersDone) ui.tale(); else core.meet('opening') }
-      ui.resume(); if (known) setTimeout(() => core.visit(), 1200); scene.setTone(core.s.phase === 'SERVICE' ? 'service' : core.s.phase === 'CLOSING' ? 'closing' : 'morning'); if (core.s.phase === 'CLOSING') sound.play('night')
+      ui.resume(); if (known && !PREVIEW) setTimeout(() => core.visit(), 1200); scene.setTone(core.s.phase === 'SERVICE' ? 'service' : core.s.phase === 'CLOSING' ? 'closing' : 'morning'); if (core.s.phase === 'CLOSING') sound.play('night')
       if (core.dayFinished) core.closeShop()
       save(); tick = performance.now(); requestAnimationFrame(loop)
+      if (PREVIEW) previewBar(core, ui, town, scene)
       // The town is the next place to visit, so its pictures come quietly once the shop is up.
       setTimeout(() => { loadLate().catch(() => {}); loadBacks(backsFor('town', core.s.town.season)).catch(() => {}) }, 1500)
     })

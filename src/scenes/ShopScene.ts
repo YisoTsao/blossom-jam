@@ -1,10 +1,10 @@
 import Phaser from 'phaser'
-import { ART } from '../assets'
+import { ART, TOWN_POS } from '../assets'
 import { BAL, FRIENDS, decorItem, recipe } from '../core/data'
 import type { GameEvent, Order, StationId } from '../core/types'
 import { locale, t } from '../i18n'
 import { PlaceScene, backsFor, type Img } from './base'
-import { BUBBLE_Y, COIN, DRAWER, FEET, H, STATION_Y, W, custX, customerAt, jobPos, plotAt, plotX, plotY, slotAt, slotX, slotY, stationAt, stationX } from './layout'
+import { BUBBLE_Y, COIN, DRAWER, FEET, H, MILL, STATION_Y, W, custX, customerAt, jobPos, plotAt, plotX, plotY, slotAt, slotX, slotY, stationAt, stationX } from './layout'
 
 /** Back to front: sky, clouds, far trees, ground, the town in the distance, then everything by its own shelf of numbers. */
 const D = { sky: 0, cloud: 1, far: 2, ground: 3, mini: 5, fence: 9, field: 10, plot: 12, crop: 20, girl: 40, cloth: 45, station: 50, stall: 60, shelf: 64, awning: 70, lights: 72, sign: 74, cust: 80, rope: 88, bubble: 100, tint: 120, glow: 125, drag: 140 }
@@ -89,7 +89,7 @@ export class ShopScene extends PlaceScene {
   protected build() {
     this.clouds = [this.img(300, 96, 'cloud_0', 0.9), this.img(900, 84, 'cloud_1', 0.9)].map((c) => c.setDepth(D.cloud).setAlpha(0.9))
     for (const [n, x, y] of [['mill', 108, 226], ['post', 262, 222], ['bakery', 424, 224], ['cafe', 602, 226]] as const) { this.mini[n] = this.img(x, y, 'm_' + n, 0.92).setOrigin(0.5, 1).setDepth(D.mini); this.miniSnow[n] = this.img(x, y, `m_${n}_snow`, 0.92).setOrigin(0.5, 1).setDepth(D.mini + 0.2) }
-    this.blades = this.img(108, 138, 'm_blades', 0.66).setDepth(D.mini + 0.1)
+    const [bx, by, bw, bh] = TOWN_POS.mill, small = 0.92 * 0.62; this.blades = this.img(108 + (MILL[0] - bx - bw / 2) * small, 226 + (MILL[1] - by - bh) * small, 'm_blades', 0.92).setDepth(D.mini + 0.1)
     this.img(269, 390, 'field', 1).setDepth(D.field); this.img(269, 246, 'fence_back', 0.94).setDepth(D.fence)
     for (let i = 0; i < 12; i++) {
       const x = plotX(i), y = plotY(i), row = Math.floor(i / 4)

@@ -1,8 +1,8 @@
 """把裁切素材、手繪素材與四季背景組成遊戲用的圖集。執行：bun run art（需要本機 art/ 內的八張母版）。"""
 import json, glob, os, sys, math
 from concurrent.futures import ProcessPoolExecutor
-from cutlib import *; from cuts import CUTS; import plates
-OUT=plates.OUT; DST=ROOT+'/src/assets/'; K=1280/1672; SC=1.5
+from cutlib import *; from cuts import CUTS; import townplate, landmarks
+OUT=townplate.OUT; DST=ROOT+'/src/assets/'; K=1280/1672; SC=1.5
 CREAM=(255,249,240); INK=(113,91,82); rs=np.random.RandomState(7)
 def noise(h,w,s,seed=1):
     r=np.random.RandomState(seed); n=np.zeros((h,w),np.float32)
@@ -39,6 +39,7 @@ def vec(n): return cv2.cvtColor(cv2.imread(f'{OUT}vec/{n}.png',cv2.IMREAD_UNCHAN
 def blossoms(h,top):
     """地面圖裡屬於櫻花樹的範圍（其餘粉紅色是花，四季不換色）。top 是這張圖從母版的第幾列開始。"""
     m=np.zeros((h+600,1672),np.float32); cv2.rectangle(m,(0,0),(1160,338),1,-1); cv2.rectangle(m,(0,470),(250,690),1,-1); cv2.rectangle(m,(250,500),(340,690),1,-1); cv2.rectangle(m,(390,560),(540,650),1,-1); cv2.rectangle(m,(610,560),(690,650),1,-1)
+    cv2.rectangle(m,(1355,215),(1450,330),1,-1); cv2.rectangle(m,(1545,85),(1672,330),1,-1)
     return cv2.GaussianBlur(m,(0,0),7)[top:top+h]
 def season(im,s,trees=False,zone=None):
     """依色相分區換色，保留筆觸與棕色輪廓。s：0 春、1 夏、2 秋、3 冬。"""
@@ -51,7 +52,7 @@ def season(im,s,trees=False,zone=None):
     if s==2: r=lerp(f,tint(H*.0+(30+V*14 if trees and zone is None else 46+V*12),1.12,.1 if trees and zone is None else .04,1.0),g); r=lerp(r,tint(14,1.2,.24,.95),p) if trees else r
     if s==3:
         g=np.maximum(g,smooth(H,38,47)*(1-smooth(H,165,185))*smooth(S,.05,.16))
-        L=f.mean(2); ice=lerp(np.array([.45,.54,.64]),np.array([.965,.98,1.0]),smooth(L,.3,.74)); r=lerp(f,ice,g*.93); r=lerp(r,lerp(f,np.array([.99,.95,.97]),.55),p) if trees else r
+        L=f.mean(2); ice=lerp(np.array([.45,.54,.64]),np.array([.965,.98,1.0]),smooth(L,.3,.74)); r=lerp(f,ice,g*.93); frost=lerp(np.array([.66,.68,.79]),np.array([.985,.985,1.0]),smooth(L,.5,.86)); r=lerp(r,lerp(f,frost,.9),p) if trees else r
         path_=smooth(H,16,22)*(1-smooth(H,44,50))*smooth(V,.8,.9); r=lerp(r,r*np.array([.95,.965,1.02])+.012,path_)
     r=(np.clip(r,0,1)*255).astype(np.uint8); return np.dstack([r,al]) if al is not None else r
 def snowcap(sp,t=15,seed=3):
@@ -71,19 +72,6 @@ def ruin(sp,ivy=(),door=None,weeds=True):
         g=fit(vec('ruin_weeds'),h=44); y=o.shape[0]-46
         for x in range(4,o.shape[1]-g.shape[1],int(g.shape[1]*1.15)): over(o,g,x,y)
     return o
-def dry(sp):
-    """乾涸的噴泉：拿掉水柱，池底露出石頭。座標以 866×618 的草圖為準。"""
-    h,w=sp.shape[:2]; k=w/866; S=lambda *v:[int(round(q*k)) for q in v]; o=sp.copy()
-    def E(m,x,y,a,b,v=1): x,y,a,b=S(x,y,a,b); cv2.ellipse(m,(x,y),(a,b),0,0,360,v,-1)
-    def B(m,x0,y0,x1,y1,v=1): x0,y0,x1,y1=S(x0,y0,x1,y1); m[y0:y1,x0:x1]=v
-    keep=np.zeros((h,w),np.float32); E(keep,424,60,52,54); E(keep,424,148,58,54); E(keep,425,217,97,37); B(keep,392,225,460,330); E(keep,426,336,154,50); B(keep,0,245,214,618); B(keep,664,360,866,618); E(keep,430,455,300,90); B(keep,120,440,740,618)
-    keep=cv2.GaussianBlur(keep,(0,0),1.2); o[...,3]=(o[...,3]*keep).astype(np.uint8)
-    pool=np.zeros((h,w),np.float32); E(pool,428,450,264,70); E(pool,242,392,26,14); E(pool,603,392,26,14)
-    for f in ((272,532,74,58),(540,548,58,64),(545,510,24,30),(667,530,78,62),(145,495,56,46),(720,490,40,34),(784,430,82,60),(90,425,80,66)): E(pool,*f,0)
-    c=np.array([S(396,340),S(460,340),S(462,420),S(474,462),S(428,474),S(378,462),S(394,420)],np.int32); cv2.fillPoly(pool,[c],0)
-    H=cv2.cvtColor(sp[...,:3],cv2.COLOR_RGB2HSV).astype(int); cup=np.zeros((h,w),np.float32); E(cup,426,322,122,24); cup*=((H[...,0]>85)&(H[...,0]<130)&(H[...,1]>50))|(sp[...,:3].min(2)>225); cup=cv2.dilate(cup,np.ones((3,3)))
-    y=np.linspace(0,1,h)[:,None,None]; stone=np.array([176,160,150])+(noise(h,w,34,8)[...,None]-.5)*46+(noise(h,w,7,9)[...,None]-.5)*16-24*(1-y); m=cv2.GaussianBlur(np.maximum(pool,cup),(0,0),1)[...,None]
-    o[...,:3]=(o[...,:3]*(1-m)+stone*m).clip(0,255).astype(np.uint8); return o
 # ---- 背景 ----
 def sky(s):
     top,bot=[((158,194,222),(226,238,244)),((140,192,230),(222,240,248)),((168,194,220),(250,232,212)),((160,178,214),(222,230,244))][s]; h,w=480,1672
@@ -96,21 +84,31 @@ def clouds():
         for cx,cy,r in ((.2,.72,.2),(.36,.5,.32),(.55,.42,.38),(.74,.6,.28),(.87,.76,.16)): cv2.ellipse(m,(int(cx*w),int(cy*h)),(int(r*h*1.15),int(r*h)),0,0,360,1,-1)
         m[int(h*.86):]=0; m=cv2.GaussianBlur(m,(0,0),1.6); sh=smooth(np.linspace(0,1,h),.45,.95)[:,None]*np.ones((1,w)); c=lerp(np.array([255.,253,248]),np.array([222.,230,240]),sh)+(noise(h,w,24,i)[...,None]-.5)*12; out.append(np.dstack([c,m*235]).clip(0,255).astype(np.uint8))
     return out
-# 自動補畫留下的小碎片：（中心、半徑）←（取樣中心）
-FIXES=[(1016,609,30,16,660,560),(1650,626,16,18,1560,662),(128,270,16,24,60,240),(288,272,18,20,330,180),(1112,241,16,14,1075,262),(1371,266,14,24,1400,300),(511,554,20,26,470,560),(80,376,16,24,130,372),(45,560,14,22,30,600),(1226,612,24,22,1160,680),(1432,608,28,16,1300,690),(584,502,18,16,640,520),(1458,667,18,14,1400,664),(372,548,16,18,320,560),(588,642,28,12,560,700),(1140,372,12,14,1190,400)]
-def town_plate():
-    p=cv2.imread(OUT+'town.png')[:,:,::-1].copy()
-    for x,y,a,b,u,v in FIXES:
-        A,B=a+5,b+5; m=np.zeros((B*2,A*2),np.float32); cv2.ellipse(m,(A,B),(a,b),0,0,360,1,-1); m=cv2.GaussianBlur(m,(0,0),2)[...,None]; x=min(x,1671-A); p[y-B:y+B,x-A:x+A]=(p[y-B:y+B,x-A:x+A]*(1-m)+p[v-B:v+B,u-A:u+A]*m).astype(np.uint8)
-    return p
-def town_layers():
-    p=town_plate(); f=p.astype(np.float32); H=cv2.cvtColor(p,cv2.COLOR_RGB2HSV).astype(int)
+def plate(n): return cv2.imread(OUT+n+'.png')[:,:,::-1].copy()
+def skyless(p):
+    """把天空挖空，雲才能從樹後面飄過。回傳不透明度。"""
+    f=p.astype(np.float32); H=cv2.cvtColor(p,cv2.COLOR_RGB2HSV).astype(int)
     # 天空：從上緣往下連通的淡藍與白
-    q=((f[...,2]>f[...,0]-12)&(f.min(2)>176)).astype(np.uint8); q[150:]=0; q[:78]=1; q=cv2.morphologyEx(q,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); n,l=cv2.connectedComponents(q,connectivity=4); s=(l==l[5,5]).astype(np.uint8); s=cv2.morphologyEx(s,cv2.MORPH_CLOSE,np.ones((5,5),np.uint8)); s[:94,1130:1470]=1
-    al=1-cv2.GaussianBlur(s.astype(np.float32),(0,0),1); line=np.full((941,1672),0,np.float32); x=np.arange(1672); yy=(318+10*np.sin(x/90)+6*np.sin(x/37)).astype(int)
+    q=((f[...,2]>f[...,0]-12)&(f.min(2)>176)).astype(np.uint8); q[150:]=0; q[:77]=1; q=cv2.morphologyEx(q,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); n,l=cv2.connectedComponents(q,connectivity=4); s=(l==l[5,5]).astype(np.uint8); s=cv2.morphologyEx(s,cv2.MORPH_CLOSE,np.ones((5,5),np.uint8)); s[:95,1130:1470]=1
+    small,k,st,_=cv2.connectedComponentsWithStats(1-s); s[(k>0)&(st[k,4]<400)]=1
+    return 1-cv2.GaussianBlur(s.astype(np.float32),(0,0),1)
+def lots(full,cuts):
+    """底圖只留地面、花叢與溪流：把房屋、噴泉與委託板挖掉補成空地，房屋一律由獨立圖層疊上。只挖圖層蓋得住的範圍，接縫不會露出來。"""
+    m=np.zeros((941,1672),np.uint8)
+    for n in BUILD:
+        sp,(x,y)=cuts[n]; a=(sp[...,3]>250).astype(np.uint8); b,c=max(0,-y),max(0,-x); a=cv2.erode(cv2.copyMakeBorder(a,1,1,1,1,cv2.BORDER_CONSTANT),np.ones((3,3),np.uint8))[1:-1,1:-1][b:,c:]; t=m[y+b:y+b+a.shape[0],x+c:x+c+a.shape[1]]; t|=a[:t.shape[0],:t.shape[1]]
+    return townplate.fill(full,m,townplate.fixed(),join=1,r=15,level=.9)
+def town_layers(cuts):
+    p=plate('town'); al=skyless(p); line=np.full((941,1672),0,np.float32); x=np.arange(1672); yy=(318+10*np.sin(x/90)+6*np.sin(x/37)).astype(int)
     for i in x: line[:yy[i],i]=1
-    line=cv2.GaussianBlur(line,(0,0),7); far=np.dstack([p,(al*line*255).astype(np.uint8)])[:350]; ground=np.dstack([p,np.where(np.arange(941)[:,None]>250,255,0)*np.ones((1,1672))]).astype(np.uint8)
+    line=cv2.GaussianBlur(line,(0,0),7); far=np.dstack([p,(al*line*255).astype(np.uint8)])[:350]; full=plate('town_full'); ground=np.dstack([lots(full,cuts),skyless(full)*255]).astype(np.uint8)
     # 介面擋住的樹冠：把樹梢鏡射向上，補成圓弧
+    for far_ in (far,ground): crowns(far_)
+    # 前景花叢
+    fl=cut(p,(0,712,470,941),[(180,712,240,752),(385,712,470,850)],[(20,820,140,925)]); fr=cut(p,(1190,735,1672,941),[(1190,735,1370,800),(1190,735,1240,850)],[(1230,860,1300,915)])
+    fl[:,0:3]=fl[:,3:4]; fr[:,-3:]=fr[:,-4:-3]
+    return far,ground,rgba(p,fl)[0],rgba(p,fr)[0]
+def crowns(far):
     row=far[84,:,3]>128; i=0; top=np.zeros((78,1672,4),np.uint8)
     while i<1672:
         if not row[i]: i+=1; continue
@@ -124,13 +122,9 @@ def town_layers():
                 for Y in range(hh): top[77-Y,X]=far[80+Y,X]; top[77-Y,X,3]=255
         i=j
     far[78:84]=np.where(far[78:84,:,3:]>0,far[84:90][::-1],far[78:84]); far[:78]=top
-    # 前景花叢
-    fl=cut(p,(0,712,470,941),[(180,712,240,752),(385,712,470,850)],[(20,820,140,925)]); fr=cut(p,(1190,735,1672,941),[(1190,735,1370,800),(1190,735,1240,850)],[(1230,860,1300,915)])
-    fl[:,0:3]=fl[:,3:4]; fr[:,-3:]=fr[:,-4:-3]
-    return far,ground,rgba(p,fl)[0],rgba(p,fr)[0]
 def shop_ground():
     """小舖與小鎮是同一片地：取小鎮地面的下半部，最下面一段略為拉長，補到畫面外。"""
-    p=town_plate()[321:]; p=np.vstack([p[:-170],cv2.resize(p[-170:],(p.shape[1],222),interpolation=cv2.INTER_CUBIC)]); a=np.full(p.shape[:2],255,np.float32); a[:30]*=np.linspace(0,1,30)[:,None]
+    p=plate('town')[321:]; p=np.vstack([p[:-170],cv2.resize(p[-170:],(p.shape[1],222),interpolation=cv2.INTER_CUBIC)]); a=np.full(p.shape[:2],255,np.float32); a[:30]*=np.linspace(0,1,30)[:,None]
     return np.dstack([p,a]).astype(np.uint8)
 def A_(x): return np.dstack([x,np.full(x.shape[:2],255,np.uint8)])
 def soft(b,im,x,y,l=0,t=0,r=0,d=0):
@@ -165,27 +159,32 @@ def edge(a,m=10):
     """水彩筆觸會讓圖的最外圈露出空白，改用內側的顏色補滿（不縮放，格子才會對準）。"""
     h,w=a.shape[:2]; return cv2.copyMakeBorder(a[m:h-m,m:w-m],m,m,m,m,cv2.BORDER_REFLECT)
 def webp(n,im,q=84): cv2.imwrite(DST+n+'.webp',cv2.cvtColor(im,cv2.COLOR_RGBA2BGRA) if im.shape[2]==4 else im[:,:,::-1],[cv2.IMWRITE_WEBP_QUALITY,q]); return os.path.getsize(DST+n+'.webp')//1024
+BUILD=('mill','post','bakery','cafe','board','shop','kitchen','greenhouse','fountain')
 SN=['spring','summer','autumn','winter']
 def main():
     os.makedirs(DST,exist_ok=True)
     for f in glob.glob(DST+'*.webp'): os.remove(f)
-    miss=[n for n in ('town',) if not os.path.exists(OUT+n+'.png')]
-    with ProcessPoolExecutor(4) as ex: list(ex.map(run_plate,miss)); cuts=dict(ex.map(one,CUTS)); ground=ex.submit(shop_ground); desk=ex.submit(room_desk); far,tg,fl,fr=town_layers(); cl=clouds(); sg=ground.result(); dk=desk.result()
+    
+    if not os.path.exists(OUT+'town_full.png'): f=townplate.town_full(); save(OUT+'town_full.png',f); save(OUT+'town.png',townplate.town_clean(f))
+    with ProcessPoolExecutor(4) as ex:
+        cuts=dict(ex.map(one,CUTS)); ground=ex.submit(shop_ground); desk=ex.submit(room_desk)
+        # 風車與噴泉：塔身、葉片、有水與乾涸各自獨立
+        full=plate('town_full'); ti,tm,bl=landmarks.mill_parts(); cuts['mill']=sticker(ti,tm); fm=landmarks.fountain(full); cuts['fountain']=sticker(full,fm); di,dm=landmarks.dry_fountain(full,fm); dry=sticker(di,dm)
+        far,tg,fl,fr=town_layers(cuts); cl=clouds(); sg=ground.result(); dk=desk.result()
     size={}
     for s in range(4):
-        size['sky_'+SN[s]]=webp('sky_'+SN[s],sky(s),80); size['far_'+SN[s]]=webp('far_'+SN[s],season(far,s,True)); size['town_'+SN[s]]=webp('town_'+SN[s],season(tg,s,zone=blossoms(941,0))[250:]); size['shop_'+SN[s]]=webp('shop_'+SN[s],season(sg,s,zone=blossoms(sg.shape[0],321)))
+        size['sky_'+SN[s]]=webp('sky_'+SN[s],sky(s),80); size['far_'+SN[s]]=webp('far_'+SN[s],season(far,s,True)); size['town_'+SN[s]]=webp('town_'+SN[s],season(tg,s,zone=blossoms(941,0))); size['shop_'+SN[s]]=webp('shop_'+SN[s],season(sg,s,zone=blossoms(sg.shape[0],321)))
     webp('room_desk',dk); webp('room_kitchen',room_kitchen()); webp('room_greenhouse',edge(vec('bg_greenhouse')[...,:3]))
     F={}; pos={}
-    names={'mill':'mill','post':'post','bakery':'bakery','cafe':'cafe','board':'board','shop':'shop','kitchen':'kitchen','greenhouse':'greenhouse','fountain':'fountain'}
-    R={'post':dict(ivy=[(18,96,250)],door=(151,226,86)),'bakery':dict(ivy=[(10,66,230)],door=(186,176,84)),'cafe':dict(ivy=[(96,96,250)],door=(217,204,80)),'kitchen':dict(ivy=[(6,58,250)],door=(197,192,86)),'greenhouse':dict(ivy=[(70,150,240)],door=(205,214,84)),'fountain':dict(ivy=[(110,196,180)])}
-    # 風車：花叢取自母版，塔身與葉片各自獨立
-    t=vec('mill_tower'); t=fit(t,h=278); mill=np.zeros((300,290,4),np.uint8); over(mill,t,145-t.shape[1]//2,300-t.shape[0]-14)
-    lv,(lx,ly)=cuts['bush_mill']; over(mill,lv,2,300-lv.shape[0]); cuts['mill']=(mill,(50,86)); R['mill']=dict(ivy=[(70,96,150)],door=(145,236,74))
+    names=BUILD
+    R={'post':dict(ivy=[(18,52,250)],door=(151,184,86)),'bakery':dict(ivy=[(10,66,230)],door=(186,176,84)),'cafe':dict(ivy=[(96,96,250)],door=(217,204,80)),'kitchen':dict(ivy=[(6,58,250)],door=(197,192,86)),'greenhouse':dict(ivy=[(70,150,240)],door=(205,214,84)),'fountain':dict(ivy=[(110,196,180)]),'mill':dict(ivy=[(105,120,130)],door=(170,238,80))}
+    pb=cv2.copyMakeBorder(bl,8,8,8,8,cv2.BORDER_CONSTANT); bs=sticker(pb[...,:3],(pb[...,3]>110).astype(np.uint8)); side=bl.shape[0]+16; can=np.zeros((side,side,4),np.uint8); over(can,bs[0],*bs[1]); F['blades']=fit(can,k=K*SC)
+    star,_=sticker(art(1),cv2.erode(cut(art(1),(183,100,226,143)),np.ones((3,3),np.uint8))); F['lot_star']=fit(star,k=K*SC)
     for n in names:
         sp,(x,y)=cuts[n]; F['b_'+n]=fit(sp,k=K*SC); pos[n]=[round(x*K,1),round(y*K,1),round(sp.shape[1]*K,1),round(sp.shape[0]*K,1)]; F['b_'+n+'_snow']=fit(snowcap(sp),k=K*SC)
-        if n in R: F['b_'+n+'_ruin']=fit(ruin(dry(sp) if n=='fountain' else sp,**R[n]),k=K*SC)
+        if n in R: F['b_'+n+'_ruin']=fit(ruin(dry[0] if n=='fountain' else sp,**R[n]),k=K*SC)
     for n in ('bridge','lamp'): sp,(x,y)=cuts[n]; F[n]=fit(sp,k=K*SC); F[n+'_snow']=fit(snowcap(sp,10),k=K*SC); pos[n]=[round(x*K,1),round(y*K,1)]
-    for n,sp in (('fore_l',fl),('fore_r',fr)): F[n]=fit(sp,k=K*SC); F[n+'_snow']=fit(snowcap(sp,12),k=K*SC)
+    for n,sp in (('fore_l',fl),('fore_r',fr)): F[n+'_snow']=fit(snowcap(sp,12),k=K*SC)
     for i,c in enumerate(cl): F[f'cloud_{i}']=fit(c,k=K*SC)
     who={'duck':(118,dict(idle='sing',happy='run',thanks='happy',walk='walk')),'poppy':(142,dict(idle='idle',happy='happy',thanks='talk',walk='walk')),'fox':(132,dict(idle='idle',happy='happy',thanks='talk',walk='walk')),'lamb':(136,dict(idle='happy',happy='happy',thanks='happy',walk='walk')),'mochi':(120,dict(idle='idle',happy='idle',thanks='idle',walk='front'))}
     for w,(h,p) in who.items():
@@ -200,8 +199,7 @@ def main():
         F[n]=vec(n)
     pack(F,pos); print(size)
     print('total KB',sum(os.path.getsize(f) for f in glob.glob(DST+'*.webp'))//1024)
-def run_plate(n): save(OUT+n+'.png',plates.JOBS[n]())
-LATE=('jar_','room','letter','checkcloth','bust_','fruit_','tile_','girl_desk','girl_think','b_','bridge','fore_','lamp','blades','lantern','mochi_read','cust_bruno','cust_hamster','bunting','stamp_','girl_note','girl_walk')
+LATE=('lot_star','jar_','room','letter','checkcloth','bust_','fruit_','tile_','girl_desk','girl_think','b_','bridge','fore_','lamp','blades','lantern','mochi_read','cust_bruno','cust_hamster','bunting','stamp_','girl_note','girl_walk')
 def pack(F,pos):
     """第一批（小舖）先載入；小鎮、花語桌與迷你遊戲的圖集到了那裡才載。"""
     M,P=2048,3; pages=[]; group=lambda n:1 if n.startswith(LATE) and not n.endswith(('_mini',)) else 0

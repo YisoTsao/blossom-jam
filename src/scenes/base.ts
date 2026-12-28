@@ -11,7 +11,7 @@ export type Screen = 'shop' | 'town' | 'desk' | 'drop' | 'blocks'
 /** Every background a screen needs, by season. */
 export function backsFor(s: Screen, season: number): string[] {
   const n = SEASONS[season % 4]
-  return s === 'shop' ? ['sky_' + n, 'far_' + n, 'shop_' + n] : s === 'town' ? ['sky_' + n, 'far_' + n, 'town_' + n] : ['room_' + { desk: 'desk', drop: 'kitchen', blocks: 'greenhouse' }[s]]
+  return s === 'shop' ? ['sky_' + n, 'far_' + n, 'shop_' + n] : s === 'town' ? ['sky_' + n, 'town_' + n] : ['room_' + { desk: 'desk', drop: 'kitchen', blocks: 'greenhouse' }[s]]
 }
 export type Img = Phaser.GameObjects.Image
 export interface PlaceDeps { core: Game; sound: Sound; ui: UI }
@@ -78,8 +78,10 @@ export abstract class PlaceScene extends Phaser.Scene {
     const f = this.img(x, y, name, s).setDepth(505); this.tweens.chain({ targets: f, tweens: [{ y: y - 40, duration: 180, ease: 'Sine.Out' }, { x: tx, y: ty, scale: (s * 0.6) / ART, duration: 420, ease: 'Cubic.In' }], onComplete: () => f.destroy() })
   }
   protected wiggle(i: Img) { if (this.calm || this.tweens.isTweening(i)) return; const x = i.x; this.tweens.add({ targets: i, x: x + 6, duration: 50, yoyo: true, repeat: 3, onComplete: () => i.setX(x) }) }
+  /** What drifts through the air: the season that is on screen. */
+  protected get air() { return this.core.town.seasonIndex }
   update(time: number, delta: number) {
-    if ((this.id === 'town' || this.id === 'shop') && !this.calm && time > this.airAt) { this.airAt = time + (this.id === 'town' ? 300 : 560); seasonAir(this.fx, this.core.town.seasonIndex) }
+    if ((this.id === 'town' || this.id === 'shop') && !this.calm && time > this.airAt) { this.airAt = time + (this.id === 'town' ? 300 : 560); seasonAir(this.fx, this.air) }
     this.fx.update(Math.min(0.05, delta / 1000))
   }
 }
