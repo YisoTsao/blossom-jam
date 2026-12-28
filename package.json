@@ -18,6 +18,7 @@
     "e2e:sdk": "bun tests/sdk.mjs",
     "phase-a": "bun tests/phase-a.mjs",
     "phase-b": "bun tests/phase-b.mjs",
+    "phase-c": "bun tests/phase-c.mjs",
     "shots": "bun tests/shots.mjs"
   },
   "dependencies": {

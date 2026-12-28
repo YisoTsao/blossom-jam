@@ -41,7 +41,7 @@ describe('A-4 the evening list adds up', () => {
       for (let d = 1; d <= 9; d++) {
         const start = g.s.coins; expect(g.s.stats.from).toBe(start); playDay(g); expect(adds(g)).toBe(g.s.coins); g.closeShop(); if (d % 2) g.takeTip(); else g.doubleTip()
         g.buy('plots'); g.chooseDecor('mat_blossom'); g.town.build('post'); g.town.build('fountain'); const l = g.town.letter; if (l) g.town.answer(l.accept[0]); if (g.s.shelf[0]) g.sellShelf(0)
-        const st = g.s.stats; expect(purseChange(st)).toBe(g.s.coins - start); expect(purseChange(st, ['base', 'town', 'market', 'patience', 'combo'])).toBe(st.orders); expect(purseChange(st, ['tip'])).toBe(Math.floor(st.orders * 0.2) * (st.tipDoubled ? 2 : 1))
+        const st = g.s.stats; expect(purseChange(st)).toBe(g.s.coins - start); expect(purseChange(st, ['base', 'town', 'market', 'pal', 'patience', 'combo'])).toBe(st.orders); expect(purseChange(st, ['tip'])).toBe(Math.floor(st.orders * 0.2) * (st.tipDoubled ? 2 : 1))
         expect(FRIENDS.reduce((a, x) => a + (st.guests[x.id] ?? 0), 0)).toBe(st.hearts); expect(Object.values(st.petal).reduce((a, b) => a + b, 0)).toBe(st.petals); g.nextDay()
       } }
   })

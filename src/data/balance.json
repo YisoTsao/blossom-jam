@@ -21,6 +21,7 @@
   "rescueCoins": 40,
   "basketHours": 4, "basketShare": 0.1, "basketDew": 1, "basketTripleDew": 3,
   "marketFromDay": 2, "market": { "bouquet": 0.3, "brew": 0.3, "heart": 1, "big": 0.25, "gift": 0.3, "season": 0.5, "seeds": 0.3, "petal": 1 },
+  "palFromStep": 2, "palChance": 0.4, "palBonus": 0.4, "palHearts": 2,
   "freshSec": { "bench": 90, "pot": 180, "tea": 180 },
   "taskCoins": 10, "taskCoinsPerDay": 2, "taskCoinsMax": 40, "taskPetals": 4, "taskDew": 1,
   "visitCoins": [10, 15, 20, 25, 30, 40, 50], "visitDew": [0, 0, 1, 1, 1, 1, 2],

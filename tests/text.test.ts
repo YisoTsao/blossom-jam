@@ -8,7 +8,7 @@ import { t } from '../src/i18n'
 import { en } from '../src/i18n/en'
 import { zh } from '../src/i18n/zh'
 
-const GUIDES = ['item', 'mood', 'big', 'gift', 'wish']
+const GUIDES = ['item', 'mood', 'big', 'gift', 'wish', 'pal']
 const files = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') && !p.includes('i18n') ? [p] : [] })
 const src = files('src').map((f) => readFileSync(f, 'utf8')).join('\n')
 /** Every text whose key is put together while the game runs. */
@@ -16,7 +16,7 @@ const built = [
   ...CROPS.flatMap((c) => ['crop.' + c.id, 'lang.' + c.id]), ...RECIPES.map((r) => 'prod.' + r.id), ...MOODS.flatMap((m) => ['mood.' + m, 'hint.' + m, 'wrong.' + m]),
   ...CUSTOMERS.flatMap((c) => ['cust.' + c.id, 'bio.' + c.id]), ...FRIENDS.flatMap((c) => [1, 2, 3].map((n) => `story.${c.id}.${n}`)), ...DECOR.map((d) => 'dec.' + d.id), ...new Set(DECOR.flatMap((d) => (d.theme ? ['theme.' + d.theme] : []))), ...new Set(DECOR.map((d) => 'decor.' + d.slot)),
   ...LOTS.flatMap((l) => ['lot.' + l, 'lot.none.' + l, 'built.' + l, 'perk.' + l, 'perk.none.' + l]), ...SEASONS.flatMap((s) => ['season.' + s, 'morning.season.' + s, 'letter.season/' + s]),
-  ...FRIENDS.flatMap((c) => ['letter.' + c.id, 'scene.' + c.id]), ...['drop', 'blocks'].flatMap((g) => ['title', 'how', 'power', 'over'].map((k) => `${g}.${k}`)), ...Array.from({ length: 10 }, (_, i) => 'fruit.' + i), ...TASKS.map((k) => 'quest.' + k), ...RECIPES.map((r) => 'short.' + r.id), ...MARKETS.flatMap((m) => ['market.' + m, `market.${m}.do`]), ...GUIDES.flatMap((k) => ['guide.' + k, `guide.${k}.text`, `guide.${k}.tip`]), ...['queued', 'making', 'done'].map((k) => 'job.' + k), ...['item', 'big', 'gift'].map((k) => 'ask.' + k),
+  ...FRIENDS.flatMap((c) => ['letter.' + c.id, 'scene.' + c.id]), ...['drop', 'blocks'].flatMap((g) => ['title', 'how', 'power', 'over'].map((k) => `${g}.${k}`)), ...Array.from({ length: 10 }, (_, i) => 'fruit.' + i), ...TASKS.map((k) => 'quest.' + k), ...RECIPES.map((r) => 'short.' + r.id), ...MARKETS.flatMap((m) => ['market.' + m, `market.${m}.do`]), ...GUIDES.flatMap((k) => ['guide.' + k, `guide.${k}.text`, `guide.${k}.tip`]), ...['queued', 'making', 'done'].map((k) => 'job.' + k), ...['item', 'big', 'gift', 'pal'].map((k) => 'ask.' + k), ...[1, 2, 3].map((k) => 'tale.' + k), ...['rew.1', 'rew.2', 'rew.3', 'tale.next', 'tale.start'], ...SEASONS.flatMap((s) => ['only.' + s, 'seasoncard.text.' + s]),
 ]
 describe('texts', () => {
   it('has a text for every key that is built at run time', () => expect(built.filter((k) => !(k in en))).toEqual([]))

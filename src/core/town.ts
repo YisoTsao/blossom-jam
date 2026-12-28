@@ -37,13 +37,15 @@ export type PetalSource = 'drop' | 'blocks' | 'quest' | 'day' | 'order' | 'lette
 export type TownEvent =
   | { type: 'petals'; amount: number; from: PetalSource }
   | { type: 'built'; lot: LotId; level: number } | { type: 'taskDone'; i: number; task: Task } | { type: 'season'; season: number; decor: string | null }
-  | { type: 'answered'; letter: Letter; gift: string; coins: number } | { type: 'extra'; recipe: string; coins: number }
+  | { type: 'answered'; letter: Letter; gift: string; coins: number; hearts: number; petals: number } | { type: 'extra'; recipe: string; coins: number }
   | { type: 'opened' } | { type: 'over'; game: 'drop' | 'blocks'; best: boolean } | { type: 'poor'; what: 'coins' | 'petals' | 'dew' | 'gift' }
 interface LotData { id: LotId; coins: number; petals: number; needs: LotId | null; perks: number[]; old: number }
 export const TOWN = data as unknown as Omit<typeof data, 'lots'> & { lots: LotData[] }
 export const LOTS = TOWN.lots.map((l) => l.id)
 export const lotData = (l: LotId) => TOWN.lots.find((x) => x.id === l)!
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const
+/** The flower a neighbour plants after a letter: the one that tells the gift apart from the other choice. */
+export const bedOf = (gift: string) => Object.keys(recipe(gift).inputs).filter((c) => c !== 'daisy').at(-1) ?? 'daisy'
 export const newTown = (): TownState => ({ open: false, visited: false, petals: 0, season: 0, points: 0, lots: { post: 0, fountain: 0, kitchen: 0, greenhouse: 0, mill: 0, bakery: 0, cafe: 0 }, tasks: [], letters: {}, letterDay: 1, extra: null, best: { drop: 0, blocks: 0 }, runs: { drop: null, blocks: null }, total: { delivered: 0, drops: 0, blocks: 0, festivals: 0 } })
 export const festivalGoal = (season: number) => TOWN.festival[Math.min(season, TOWN.festival.length - 1)]
 
@@ -96,7 +98,7 @@ export class Town {
     if (!this.canCelebrate) return false
     if (!o?.ready) { this.emit({ type: 'poor', what: 'gift' }); return false }
     if (!g.once(`year/${this.year}/${SEASONS[this.seasonIndex]}/festival`)) return false
-    this.use(o.recipe, o.count)
+    this.use(o.recipe, o.count); if (this.t.season < 4) g.dated('stamp/' + this.seasonIndex)
     const prize = DECOR.find((d) => d.season === this.seasonIndex && !g.s.decor.owned.includes(d.id))?.id ?? null
     if (prize) g.s.decor.owned.push(prize); 
     const dew = TOWN.festivalDew * (prize ? 1 : 2); g.s.dew += dew; g.s.stats.dew.fest += dew; this.t.season++; this.t.points = 0; this.t.total.festivals++
@@ -140,13 +142,15 @@ export class Town {
   canMakeNow(id: string) { return this.stock(id) > 0 }
   /** Everything a letter's gift still needs, for the desk. */
   shortFor(id: string) { return Object.entries(recipe(id).inputs).map(([k, n]) => ({ crop: k, need: n, have: this.g.have(k), day: crop(k).unlockDay })) }
+  /** The two gifts are both right, and they lead somewhere different: the dearer one touches the writer more, the simple one gets the whole street talking. */
+  letterGain(l: Letter, gift: string) { const deep = priceOf(gift, 1) === Math.max(...l.accept.map((r) => priceOf(r, 1))); return deep ? TOWN.letterDeep : TOWN.letterLight }
   answer(gift: string) {
     const l = this.letter, g = this.g; if (!l || !l.accept.includes(gift)) return false
     if (!this.canMakeNow(gift)) { this.emit({ type: 'poor', what: 'gift' }); return false }
     if (!g.once('letter/' + l.id)) return false
     this.use(gift, 1); this.t.letters[l.id] = { gift, day: g.s.day }; if (l.id === l.who) this.t.letterDay = g.s.day + 1
-    const coins = priceOf(gift, 1); g.earn(coins, 'letter')
-    this.emit({ type: 'answered', letter: l, gift, coins }); g.love(l.who, TOWN.storyHearts); this.gain(TOWN.letterPetals, 'letter'); return true
+    const coins = priceOf(gift, 1), { hearts, petals } = this.letterGain(l, gift); g.earn(coins, 'letter')
+    this.emit({ type: 'answered', letter: l, gift, coins, hearts, petals }); g.love(l.who, hearts); this.gain(petals, 'letter'); return true
   }
   private newExtra() { const g = this.g, open = RECIPES.filter((r) => r.season === undefined && r.unlockDay <= g.s.day), r = rng(mix(g.s.seed, g.s.day, 77)); this.t.extra = { recipe: open[Math.floor(r() * open.length)].id, done: false } }
   /** The bakery's own order: no clock, no queue, a third more coins. */

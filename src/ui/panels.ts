@@ -1,4 +1,5 @@
-import { icon } from '../assets'
+import { back, icon } from '../assets'
+import { backsFor } from '../scenes/base'
 import { purseChange } from '../core/save'
 import { BAL, CROPS, CUSTOMERS, DECOR, FRIENDS, MOODS, RECIPES, decorItem, recipe } from '../core/data'
 import type { Game } from '../core/game'
@@ -9,12 +10,16 @@ import { locale, productName, t } from '../i18n'
 import { button, giving, list, num, pct, stat, tag } from './html'
 
 /** Every kind of order has one card that explains it, shown once and kept in the book. */
-export type Guide = Order['kind'] | 'wish'
-export const GUIDES: Guide[] = ['item', 'mood', 'big', 'gift', 'wish']
+export type Guide = Order['kind'] | 'wish' | 'pal'
+export const GUIDES: Guide[] = ['item', 'mood', 'big', 'gift', 'wish', 'pal']
+/** Pictures in the opening. It turns its own pages, so nobody has to press anything to reach the shop. */
+export const TALE = 3
 /** The picture that stands for a market, on its card and in the corner of the shop. */
 export const marketIcon = (id: MarketId, season: number) => ({ bouquet: 'prod_celebrate_1', brew: 'prod_strawberry_jam_1', heart: 'mood_love', big: 'ui_basket', gift: 'prod_strawberry_jam_2', season: `prod_${RECIPES.find((r) => r.season === season)!.id}_1`, seeds: 'item_daisy', petal: 'ui_petal' })[id]
 export const taskIcon: Record<Task['kind'], string> = { deliver: 'ui_basket', harvest: 'item_daisy', craft: 'station_bench', bouquet: 'prod_celebrate_1', jam: 'prod_strawberry_jam_1', tea: 'prod_peony_berry_tea_1', mood: 'mood_love', swipe: 'ui_hand', combo: 'ui_star' }
 export const taskText = (q: Task) => t('quest.' + q.kind, { n: num(q.goal) })
+/** A small framed picture of a friend, for the wall in the shop. */
+export const photo = (id: string, cls = '') => `<span class="photo ${cls}">${icon(`cust_${id}_happy`, 46)}</span>`
 /** HTML of every panel. It reads the game and never changes it; all buttons go through UI.act. */
 export class Panels {
   tab = { codex: 'moods', decor: 'grow' as string }
@@ -25,7 +30,7 @@ export class Panels {
   basket: { id: string; dew: number; coins: number } | null = null
   feast: { season: number; decor: string | null } | null = null
   dewNeed = 0
-  guide: Guide = 'item'
+  guide: Guide = 'item'; page = 0; season = 0
   constructor(private core: Game, private muted: () => boolean) {}
   private get s() { return this.core.s }
   private get town() { return this.core.town }
@@ -49,13 +54,46 @@ export class Panels {
   }
   private marketDoes(id: MarketId) { const n = marketNumber(id); return t(`market.${id}.do`, { n: n < 1 ? pct(n) : n }) }
   /** The same card, whether it comes up by itself or is opened from the book. */
-  private lesson(k: Guide) { return `<div><h2>${t('guide.' + k)}</h2><p>${t(`guide.${k}.text`)}</p><p class="small tipline">${icon(k === 'item' ? 'ui_heart' : k === 'wish' ? 'ui_star' : 'ui_check', 26)}${t(`guide.${k}.tip`, { n: k === 'mood' ? BAL.moodHearts : BAL.bigHearts })}</p></div>` }
+  private lesson(k: Guide) { return `<div><h2>${t('guide.' + k)}</h2><p>${t(`guide.${k}.text`)}</p><p class="small tipline">${icon(k === 'item' ? 'ui_heart' : k === 'wish' ? 'ui_star' : 'ui_check', 26)}${t(`guide.${k}.tip`, { n: k === 'mood' ? BAL.moodHearts : k === 'pal' ? pct(BAL.palBonus) : BAL.bigHearts })}</p></div>` }
   /** A drawing of the bubble this kind of order comes in. */
   private sample(k: Guide) {
     const line = (r: string, size: number) => `<span class="row tight">${icon(`prod_${r}_1`, size)}<b>${t('short.' + r)}</b></span>`
-    return `<div class="bub b-${k}">${k === 'item' ? line('spring_posy', 60) : k === 'big' ? `<div>${line('spring_posy', 40)}${line('strawberry_jam', 40)}</div>` : k === 'gift' ? `<span class="row tight"><span class="pile"><i>${icon('prod_strawberry_jam_2', 60)}</i><i class="x2">×2</i></span><b>${t('short.strawberry_jam')}</b></span>` : `<span class="row tight">${icon('mood_thanks', 58)}<b>${t('mood.thanks')}</b></span>`}${k === 'wish' ? `<i class="st">${icon('ui_star', 36)}</i>` : ''}<span class="hs">${icon('ui_heart', 22)}${icon('ui_heart', 22)}</span></div>`
+    return `<div class="bub b-${k}">${k === 'item' || k === 'pal' ? line(k === 'pal' ? 'celebrate' : 'spring_posy', 60) : k === 'big' ? `<div>${line('spring_posy', 40)}${line('strawberry_jam', 40)}</div>` : k === 'gift' ? `<span class="row tight"><span class="pile"><i>${icon('prod_strawberry_jam_2', 60)}</i><i class="x2">×2</i></span><b>${t('short.strawberry_jam')}</b></span>` : `<span class="row tight">${icon('mood_thanks', 58)}<b>${t('mood.thanks')}</b></span>`}${k === 'wish' || k === 'pal' ? `<i class="st">${icon(k === 'pal' ? 'ui_heart' : 'ui_star', 36)}</i>` : ''}<span class="hs">${icon('ui_heart', 22)}${icon('ui_heart', 22)}</span></div>`
   }
   guidePanel() { return this.frame('sm guide', `<div class="say">${this.sample(this.guide)}${this.lesson(this.guide)}</div><p class="small dim">${t('guide.again')}</p><div class="row mid">${button('close', '', t('guide.ok'))}</div>`, true, '#CFC3E6') }
+
+  // ---- the long story ----
+  /** Three pictures put together from the same layers the shop is painted with. */
+  opening() {
+    const i = this.page, [sky, far, ground] = backsFor('shop', 0), at = (n: string, size: number, x: number, y: number) => `<i style="left:${x}px;bottom:${y}px">${icon(n, size)}</i>`
+    const row = (end: string) => ['mill', 'post', 'bakery', 'cafe'].map((n, k) => at(`m_${n}${end}`, 128, 70 + k * 158, 118)).join('') + at('m_blades', 88, 90, 176)
+    const art = i === 0 ? at('prop_pots', 120, 150, 40) + at('girl_idle', 236, 262, 22) + at('cust_poppy_happy', 138, 520, 30) + at('prop_basket', 92, 440, 18) : i === 1 ? row('_ruin') + at('girl_idle', 150, 310, 6) : row('') + ['poppy', 'duck', 'fox', 'mochi', 'lamb'].map((c, k) => at(`cust_${c}_happy`, 104, [28, 150, 446, 560, 664][k], 12)).join('') + at('girl_cheer', 164, 288, 4)
+    return `<div class="veil"><div class="panel tale" role="dialog" aria-modal="true"><div class="scene${i === 1 ? ' faded' : ''}">${[sky, far, ground].map((n, k) => `<img class="l${k}" src="${back(n).src}" alt="">`).join('')}${art}</div>
+    <p>${t('tale.' + (i + 1))}</p><div class="row sp"><button class="mini" data-a="tale" data-v="end">${t('skip')} ››</button><span class="dots">${Array.from({ length: TALE }, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</span>${button('tale', 'next', t(i === TALE - 1 ? 'tale.start' : 'tale.next'), 'sm')}</div></div></div>`
+  }
+  /** What all the work is for, with every house and the feast in one place. */
+  road() {
+    const c = this.town, T = this.s.town, next = c.next, k = next && c.cost(next)
+    return this.frame('road', `<div class="row"><div>${icon('girl_idle', 118)}</div><div><h2>${t('road.title')}</h2><p>${t('road.text')}</p></div></div>
+    <div class="row sp"><h3>${t('road.lots', { n: c.repaired, m: LOTS.length })}</h3>${k ? `<span class="row tight small">${t('road.next', { x: t('lot.' + next) })}${tag('ui_coin', num(k.coins), 24)}${tag('ui_petal', num(k.petals), 24)}</span>` : ''}</div>
+    <div class="seven">${LOTS.map((l) => `<div class="tile ${T.lots[l] ? 'on' : ''}">${icon(`b_${l}${T.lots[l] ? '' : '_ruin'}`, 84)}<span class="small">${t('lot.' + l)}</span></div>`).join('')}</div>
+    <div class="box y"><div class="row sp"><b>${t('fest.ready', { s: this.seasonName() })}</b><span>${Math.min(T.points, c.goal)}/${c.goal}</span></div><div class="bar long"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><p class="small">${t(!T.lots.fountain ? 'road.fountain' : c.festivalReady ? 'fest.tonight' : 'fest.how')}</p></div>
+    <div class="row mid">${button('tale', 'again', t('road.again'), 'g sm')}${T.open ? button('seasoncard', String(T.season), t('road.season', { s: this.seasonName() }), 'g sm') : ''}${T.open ? button('go', 'town', icon('ui_map', 30) + t('town'), 'sm') : ''}</div>`, true, '#F6B8C1')
+  }
+  /** What this season brings and how long it stays. */
+  seasonCard() {
+    const n = this.season, i = n % 4, crops = CROPS.filter((x) => x.season === i), recs = RECIPES.filter((x) => x.season === i), prize = DECOR.find((d) => d.season === i)!
+    const cell = (ic: string, kind: string, name: string, size = 82) => `<div class="tile">${icon(ic, size)}<span class="small dim">${kind}</span><b>${name}</b></div>`
+    return this.frame('sm season', `<div class="row"><div>${icon('girl_cheer', 112)}</div><div><h2>${t('seasoncard.title', { s: this.seasonName(i) })}</h2><p>${t('seasoncard.text.' + SEASONS[i])}</p></div></div>
+    <div class="grid three">${crops.map((x) => cell('item_' + x.id, t('seasoncard.seed'), t('crop.' + x.id))).join('')}${recs.map((x) => cell(`prod_${x.id}_1`, t('seasoncard.order'), productName(x.id))).join('')}${cell(prize.id, t('seasoncard.prize'), t('dec.' + prize.id), prize.slot === 'lights' ? 190 : 96)}</div>
+    <p class="box s">${t('morning.season.' + SEASONS[i])}</p><p class="small">${t('seasoncard.until', { s: this.seasonName(i) })}</p><div class="row mid">${button('close', '', t('guide.ok'))}</div>`, true, ['#F6B8C1', '#B5D9C0', '#F3C49B', '#BFD3EA'][i])
+  }
+  /** Everything a friendship leads to, so the next step is always worth looking forward to. */
+  private rewards(id: string, st: number) {
+    const c = CUSTOMERS.find((x) => x.id === id)!, dark = (k: number) => (k > st ? 'dark' : ''), fav = this.core.favourite(id) ?? c.accept![0]
+    const cell = (k: number, art: string, text: string) => `<div class="tile rew ${k <= st ? 'on' : ''}">${art}<span class="small">${text}</span><span class="small dim tag">${k <= st ? icon('ui_check', 22) + t('rew.have') : icon('ui_heart', 22) + t('codex.need', { n: BAL.friendshipSteps[k - 1] })}</span></div>`
+    return `<div class="grid three rews">${cell(1, `<span class="pile ${dark(1)}"><i>${icon('fx_sticker', 66)}</i><i>${icon(`cust_${id}_happy`, 48)}</i></span>`, t('rew.1'))}${cell(2, `<span class="row tight">${icon(c.gift!, 60, dark(2))}${icon(`prod_${fav}_1`, 46, dark(2))}</span>`, t('rew.2'))}${cell(3, `<span class="row tight">${photo(id, dark(3))}${icon('lantern', 54, dark(3))}</span>`, t('rew.3'))}</div>`
+  }
   /** The nearest thing worth saving for: the next repair, or the next upgrade of the stall. */
   private goal() {
     const c = this.core, l = this.town.next, k = l && this.s.town.open ? this.town.cost(l) : null
@@ -68,7 +106,7 @@ export class Panels {
     const s = this.s, st = s.stats, coin = (n: number) => icon('ui_coin', 24) + (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n)), sum = (...k: CoinSource[]) => purseChange(st, k)
     const line = (key: string, n: number, always = false, v = {}) => (n || always ? stat(t('sum.' + key, v), coin(n)) : ''), jar = this.core.tipAmount
     const spent = sum('grow', 'decor', 'repair'), all = purseChange(st)
-    return line('base', sum('base'), true) + line('town', sum('town')) + this.marketLine(sum('market')) + line('patience', sum('patience'), true) + line('combo', sum('combo'), true) + line('other', sum('sale', 'letter', 'bakery', 'rescue', 'basket')) + line('daily', sum('task', 'visit')) + line('before', sum('before'))
+    return line('base', sum('base'), true) + line('town', sum('town')) + this.marketLine(sum('market')) + line('pal', sum('pal')) + line('patience', sum('patience'), true) + line('combo', sum('combo'), true) + line('other', sum('sale', 'letter', 'bakery', 'rescue', 'basket')) + line('daily', sum('task', 'visit')) + line('before', sum('before'))
       + (st.tipTaken ? line(st.tipDoubled ? 'tip2' : 'tip', sum('tip'), true, { p: pct(BAL.tipShare), n: num(st.jar) }) : stat(t('sum.tip', { p: pct(BAL.tipShare), n: num(st.jar) }), t('sum.jar', { n: num(jar) }), 'dim'))
       + line('seeds', sum('seeds'), true) + stat(t('sum.net'), coin(all - spent), 'total') + line('spent', spent) + stat(t('sum.purse', { a: num(st.from), b: num(s.coins) }), coin(all), 'total')
   }
@@ -96,7 +134,7 @@ export class Panels {
     <div class="row end">${button('night', '', icon('ui_moon', 34) + t('next'))}</div>`, false, '#F6A98F')
   }
   night() { return `<button class="night" data-a="skip" aria-label="${t('skip')}">${icon('ui_moon', 110)}<span>${t('night')}</span><em>${t('skip')}</em></button>` }
-  story() { const x = this.stories[0]; return this.frame('', `<div class="say">${icon(`cust_${x.customer}_happy`, 210)}<div><h2>${t('cust.' + x.customer)}</h2><p>${t(`story.${x.customer}.${x.step}`)}</p>${x.gift ? `<div class="box y row">${icon(x.gift, 88)}<b>${t('dec.' + x.gift)}</b></div>` : ''}${x.step === 3 ? `<div class="box y row">${icon('crown', 80)}<b>${t('story.crown')}</b></div>` : ''}</div></div><div class="row end">${button('close', '', t('ok'))}</div>`, false, '#CFC3E6') }
+  story() { const x = this.stories[0]; return this.frame('', `<div class="say">${icon(`cust_${x.customer}_happy`, 210)}<div><h2>${t('cust.' + x.customer)}</h2><p>${t(`story.${x.customer}.${x.step}`)}</p>${x.step === 1 ? `<div class="box y row"><span class="pile"><i>${icon('fx_sticker', 84)}</i><i>${icon(`cust_${x.customer}_happy`, 60)}</i></span><div><b>${t('rew.1')}</b><p class="small">${t('rew.1.how')}</p></div></div>` : ''}${x.step === 2 ? `<div class="box y row">${x.gift ? icon(x.gift, 80) : ''}<div>${x.gift ? `<b>${t('dec.' + x.gift)}</b>` : ''}<p class="small">${t('rew.2.how', { n: pct(BAL.palBonus) })}</p></div></div>` : ''}${x.step === 3 ? `<div class="box y row">${photo(x.customer)}${icon('crown', 66)}<div><b>${t('rew.3')}</b><p class="small">${t('rew.3.how')}</p></div></div>` : ''}</div></div><div class="row end">${button('close', '', t('ok'))}</div>`, false, '#CFC3E6') }
   intro() { return this.frame('sm', `<div class="say">${icon('cust_poppy_thanks', 170)}<div><h2>${t('cust.poppy')}</h2><p>${t('intro.text')}</p></div></div><div class="row end">${button('close', '', t('intro.ok'))}</div>`, true, '#CFC3E6') }
   basketPanel() { const b = this.basket; if (!b) return ''; return this.frame('sm', `<div class="row">${icon('ui_basket', 100)}<div><h2>${t('basket.title')}</h2><p>${t('basket.desc')}</p><div class="row big2">${tag('ui_dew', '+' + b.dew, 38)}${b.coins ? tag('ui_coin', '+' + num(b.coins), 38) : ''}</div></div></div>${b.coins ? `<div class="box s row sp"><b>${t('basket.triple')}</b>${this.pays('basket', BAL.basketTripleDew, false)}</div>` : ''}<div class="row mid">${button('basket', '', t('basket.take'))}</div>`, false) }
   dewPanel() {
@@ -115,9 +153,16 @@ export class Panels {
     if (tab === 'gifts') b = `<div class="grid">${RECIPES.flatMap((r) => ([1, 2] as const).map((q) => { const k = s.codex.products.includes(`${r.id}:${q}`); return `<div class="tile">${icon(`prod_${r.id}_${q}`, 84, k ? '' : 'dark')}<b>${k ? productName(r.id, q) : q === 2 ? t('codex.box') : when(r)}</b><span class="moods">${k ? r.moods.map((m) => icon('mood_' + m, 34)).join('') : ''}</span></div>` })).join('')}</div>`
     if (tab === 'friends') b = CUSTOMERS.filter((x) => !x.away || (s.friendship[x.id] ?? 0) > 0).map((x) => {
       const f = s.friendship[x.id] ?? 0, st = c.friendshipStep(x.id), l = s.town.letters[x.id]
-      return `<div class="box friend">${icon(`cust_${x.id}_idle`, 112)}<div><div class="row sp"><b class="name">${t('cust.' + x.id)}</b>${tag('ui_heart', String(f), 28)}</div><p>${t('bio.' + x.id)}</p>${l ? `<p>“${t(`reply.${x.id}.${l.gift}`)}”</p>` : ''}${x.away ? `<p class="dim">${t('codex.away')}</p>` : [1, 2, 3].map((k) => `<p>${k <= st ? `“${t(`story.${x.id}.${k}`)}”` : `<span class="dim tag">${icon('ui_lock', 24)}${t('codex.need', { n: BAL.friendshipSteps[k - 1] })}</span>`}</p>`).join('')}</div></div>` }).join('')
+      return `<div class="box friend">${icon(`cust_${x.id}_idle`, 112)}<div><div class="row sp"><b class="name">${t('cust.' + x.id)}</b>${tag('ui_heart', String(f), 28)}</div><p>${t('bio.' + x.id)}</p>${l ? `<p>“${t(`reply.${x.id}.${l.gift}`)}”</p>` : ''}${x.away ? `<p class="dim">${t('codex.away')}</p>` : this.rewards(x.id, st) + [1, 2, 3].map((k) => `<p>${k <= st ? `“${t(`story.${x.id}.${k}`)}”` : ''}</p>`).join('')}</div></div>` }).join('')
     if (tab === 'orders') b = `<p>${t('codex.orders')}</p>${GUIDES.map((k) => `<div class="box guiderow">${this.sample(k)}${this.lesson(k)}</div>`).join('')}`
-    if (tab === 'stickers') b = `<p>${t('codex.wish')}</p><div class="grid six">${MOODS.map((m) => { const n = s.stickers[m] ?? 0; return `<div class="tile"><span class="pile"><i>${icon('fx_sticker', 96)}</i><i>${icon('mood_' + m, 50, n ? '' : 'dark')}</i></span><b>${n ? '×' + n : '–'}</b></div>` }).join('')}</div>${s.town.open ? `<h3>${t('codex.stamps')}</h3><div class="grid">${SEASONS.map((_, i) => { const k = Math.floor((s.town.season + 3 - i) / 4); return `<div class="tile"><b>${this.seasonName(i)}</b>${icon(['item_cherry', 'item_watermelon', 'item_apple', 'item_winterberry'][i], 74, k ? '' : 'dark')}<b>${k ? '×' + k : '–'}</b></div>` }).join('')}</div>` : ''}`
+    if (tab === 'stickers') {
+      // Earned ones carry their date; the others say what to do.
+      const cell = (art: string, name: string, key: string, have: number, how: string) => `<div class="tile stick ${have ? 'on' : ''}">${art}<b>${name}${have > 1 ? ' ×' + have : ''}</b><span class="small dim">${have ? (s.dates[key] ? t('stick.date', { d: s.dates[key].replaceAll('-', '/') }) : t('stick.before')) : how}</span></div>`
+      const pile = (ic: string, have: number) => `<span class="pile"><i>${icon('fx_sticker', 88, have ? '' : 'pale')}</i><i>${icon(ic, 50, have ? '' : 'dark')}</i></span>`
+      b = `<h3>${t('stick.moods')}</h3><div class="grid three">${MOODS.map((m) => { const n = s.stickers[m] ?? 0; return cell(pile('mood_' + m, n), t('mood.' + m), 'mood/' + m, n, t('stick.mood', { m: t('mood.' + m) })) }).join('')}</div>
+      <h3>${t('stick.friends')}</h3><div class="grid five">${FRIENDS.map((x) => { const n = c.friendshipStep(x.id) ? 1 : 0; return cell(pile(`cust_${x.id}_happy`, n), t('cust.' + x.id), 'friend/' + x.id, n, t('stick.friend', { n: BAL.friendshipSteps[0] })) }).join('')}</div>
+      <h3>${t('codex.stamps')}</h3><div class="grid">${SEASONS.map((_, i) => { const k = Math.floor((s.town.season + 3 - i) / 4); return cell(icon(['item_cherry', 'item_watermelon', 'item_apple', 'item_winterberry'][i], 74, k ? '' : 'dark'), this.seasonName(i), 'stamp/' + i, k, t('stick.stamp', { s: this.seasonName(i) })) }).join('')}</div>`
+    }
     return this.frame('wide', `<div class="row sp head"><h2>${t('codex')}</h2><span>${t('codex.done', { n: Math.floor(c.codexShare * 100) })}</span></div>${this.tabs('codex', ['moods', 'gifts', 'orders', 'friends', 'stickers'].map((k) => [k, t('tab.' + k)]))}<div class="scroll hit">${b}</div>`)
   }
   decor() {
@@ -146,7 +191,7 @@ export class Panels {
   }
 
   // ---- town ----
-  private effect(l: LotId, level: number) { const p = lotData(l).perks[level - 1]; return p ? t('perk.' + l, { n: l === 'post' ? p : pct(p) }) : t('perk.none.' + l) }
+  effect(l: LotId, level: number) { const p = lotData(l).perks[level - 1]; return p ? t('perk.' + l, { n: l === 'post' ? p : pct(p) }) : t('perk.none.' + l) }
   lotPanel() {
     const l = this.lot, n = this.s.town.lots[l], c = this.town.cost(l), lock = this.town.lockedBy(l), s = this.s, T = s.town
     const price = (ic: string, have: number, need: number) => (need ? `<span class="tag ${have < need ? 'lack' : ''}">${icon(ic, 32)}${num(need)}${have < need ? `<small>${t('lot.short', { n: num(need - have) })}</small>` : ''}</span>` : '')

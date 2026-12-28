@@ -1,13 +1,15 @@
 import Phaser from 'phaser'
 import { TOWN_POS } from '../assets'
 import { FRIENDS } from '../core/data'
-import { LOTS, type LotId, type TownEvent } from '../core/town'
+import { LOTS, bedOf, type LotId, type TownEvent } from '../core/town'
 import { PlaceScene, backsFor, type Img } from './base'
 import { H, W, door } from './layout'
 
 interface Walker { img: Img; who: string; x: number; y: number; tx: number; ty: number; wait: number; base: number; stay?: boolean }
 /** Where the neighbours stroll: the upper road, the square, and the lower road. */
 const WAYS = [[70, 322], [270, 318], [520, 316], [760, 318], [1010, 322], [1220, 316], [400, 470], [420, 560], [690, 556], [930, 562], [1200, 560]]
+/** One flower bed for each neighbour who wrote. */
+const BEDS: [string, number, number][] = [['poppy', 452, 372], ['duck', 470, 470], ['fox', 700, 372], ['mochi', 1010, 376], ['lamb', 860, 372]]
 const LAMPS = [[262, 300], [560, 292], [800, 296], [1096, 300], [380, 556], [956, 552]]
 export class TownScene extends PlaceScene {
   private sky!: Img; private far!: Img; private ground!: Img; private clouds: Img[] = []
@@ -41,6 +43,10 @@ export class TownScene extends PlaceScene {
     for (const e of this.extras) e.destroy(); this.extras = []
     const add = (who: string, x: number, y: number, n: string, s: number, depth: number) => { if (T.letters[who]) this.extras.push(this.img(x, y, n, s).setDepth(depth)) }
     add('poppy', 486, 262, 'postcard', 0.8, 299); add('fox', 640, 206, 'flag_baby', 0.66, 306); add('mochi', 1052, 262, 'jamsign', 0.8, 296)
+    // What was sent now grows beside the road, so two towns that answered differently never look the same.
+    for (const [who, x, y] of BEDS) { const l = T.letters[who]; if (l) for (let i = 0; i < 3; i++) { const p = this.img(x + i * 25, y + (i % 2) * 7, `crop_${bedOf(l.gift)}_ripe`, 1).setOrigin(0.5, 1); p.setScale(46 / p.frame.height).setDepth(y + (i % 2) * 7); this.extras.push(p) } }
+    // Each best friend hangs a lantern along the upper street.
+    FRIENDS.forEach((f, i) => { if (this.core.friendshipStep(f.id) < 3) return; const x = 300 + i * 172, y = [118, 112, 116, 110, 118][i], p = this.img(x, y, 'lantern', 0.6).setOrigin(0.5, 0).setDepth(282); this.extras.push(p) })
     const evening = this.core.s.phase === 'CLOSING'
     this.dusk(this.partying ? 0.85 : evening ? 0.34 : 0, this.partying ? 0x7a78bd : 0xffb98f)
     for (const w of this.walkers) w.img.destroy(); this.walkers = []

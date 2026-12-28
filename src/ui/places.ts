@@ -2,7 +2,7 @@ import { TOWN_POS, icon } from '../assets'
 import { recipe } from '../core/data'
 import { RADII } from '../core/drop'
 import type { Game } from '../core/game'
-import { LOTS, SEASONS, TOWN, type Letter } from '../core/town'
+import { LOTS, SEASONS, TOWN, bedOf, type Letter } from '../core/town'
 import { productName, t } from '../i18n'
 import type { Screen } from '../scenes/base'
 import { PLACES } from '../scenes/layout'
@@ -12,7 +12,7 @@ export const topButton = (a: string, v: string, ic: string, name: string, dot = 
 /** The HUD over every screen except the shop. */
 export class Places {
   /** The gift lying on the letter table, and the reply once it has been sent. */
-  gift = ''; reply: { letter: Letter; gift: string; coins: number } | null = null
+  gift = ''; reply: { letter: Letter; gift: string; coins: number; hearts: number; petals: number } | null = null
   constructor(private core: Game) {}
   private get T() { return this.core.s.town }
   hud(s: Screen, party: boolean) { return s === 'town' ? this.town(party) : s === 'desk' ? this.desk() : s === 'drop' ? this.drop() : s === 'blocks' ? this.blocks() : '' }
@@ -29,18 +29,18 @@ export class Places {
       const star = id === 'post' ? !!c.letter && n > 0 : id === 'fountain' ? c.canCelebrate : id === 'bakery' ? !!n && !!T.extra && !T.extra.done : false
       return `<button class="place ${n ? '' : 'old'} ${id === next ? 'next' : ''} ${id === 'shop' ? 'go' : ''}" data-a="${a}" data-v="${v}" style="left:${x + w * 0.12}px;top:${y + h * 0.12}px;width:${w * 0.76}px;height:${h * 0.88 + 26}px">${id === next && c.canBuild(next) || star ? `<i class="star">${icon('ui_star', 40)}</i>` : ''}<span class="sign">${id === 'shop' ? t('town.shop') : id === 'board' ? t('board.title') : t('lot.' + id)}${lot && !n && c.lockedBy(lot) ? icon('ui_lock', 20) : ''}</span></button>`
     }).join('')
-    return this.pills() + `<div class="hud mid"><div class="pill day"><span>${t('town.year', { y: c.year, s: t('season.' + SEASONS[c.seasonIndex]) })}</span>${T.lots.fountain ? `<div class="bar" aria-label="${t('fest.ready', { s: '' })}"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><span>${Math.min(T.points, c.goal)}/${c.goal}</span>` : ''}</div></div>
+    return this.pills() + `<div class="hud mid"><div class="pill day"><span>${t('town.fixed', { n: c.repaired, m: LOTS.length })}</span><span>${t('town.year', { y: c.year, s: t('season.' + SEASONS[c.seasonIndex]) })}</span>${T.lots.fountain ? `<div class="bar" aria-label="${t('fest.ready', { s: '' })}"><i style="width:${Math.min(100, (T.points / c.goal) * 100)}%"></i></div><span>${Math.min(T.points, c.goal)}/${c.goal}</span>` : ''}</div></div>
     <div class="hud right">${topButton('open', 'board', 'ui_check', t('tasks'))}${topButton('open', 'codex', 'ui_book', t('codex'))}${topButton('open', 'settings', 'ui_gear', t('settings'))}</div>${signs}<button class="btn shopback" data-a="go" data-v="shop">${icon('ui_decor', 36)}${t(this.core.s.phase === 'CLOSING' ? 'town.toclose' : 'town.toshop')}</button>`
   }
   /** Letter on the left, the bouquet in the middle, what it takes below, and one button to send it. */
   private desk() {
     const l = this.core.town.letter, r = this.reply, head = this.pills('town') + `<div class="hud right">${topButton('open', 'codex', 'ui_book', t('codex'))}${topButton('open', 'settings', 'ui_gear', t('settings'))}</div>`
-    const paper = (from: string, title: string, text: string) => `<div class="paper"><h2>${title}</h2><p>${text}</p><b>${from}</b></div>`
-    if (r) return head + paper(t('cust.' + r.letter.who), t('desk.reply'), t(`reply.${r.letter.id.replace(/\d+/, SEASONS[this.core.town.seasonIndex])}.${r.gift}`)) + `<div class="deskbar"><div class="got">${icon('ui_heart', 38)}+${TOWN.storyHearts}${icon('ui_petal', 38)}+${TOWN.letterPetals}${icon('ui_coin', 38)}+${r.coins}</div><p>${t('scene.' + (r.letter.id.startsWith('season') ? 'season' : r.letter.who))}</p>${button('replied', '', t('desk.keep'))}</div>`
+    const paper = (from: string, title: string, text: string, note = '') => `<div class="paper"><h2>${title}</h2><p>${text}</p><b>${from}</b>${note}</div>`
+    if (r) return head + paper(t('cust.' + r.letter.who), t('desk.reply'), t(`reply.${r.letter.id.replace(/\d+/, SEASONS[this.core.town.seasonIndex])}.${r.gift}`)) + `<div class="deskbar"><div class="got">${icon('ui_heart', 38)}+${r.hearts}${icon('ui_petal', 38)}+${r.petals}${icon('ui_coin', 38)}+${r.coins}</div><p>${t('scene.' + (r.letter.id.startsWith('season') ? 'season' : r.letter.who))}${r.letter.id.startsWith('season') ? '' : ' ' + t('scene.bed', { x: t('crop.' + bedOf(r.gift)) })}</p>${button('replied', '', t('desk.keep'))}</div>`
     if (!l) return head + paper('', t('desk.empty'), t('post.wait')) + `<div class="deskbar">${button('go', 'town', t('game.leave'))}</div>`
     if (!l.accept.includes(this.gift)) this.gift = l.accept.find((x) => this.core.town.canMakeNow(x)) ?? l.accept[0]
     const ok = this.core.town.canMakeNow(this.gift)
-    return head + paper(t('cust.' + l.who), t('desk.title'), t('letter.' + l.id.replace(/\d+/, SEASONS[this.core.town.seasonIndex]))) + `<div class="deskbar">${l.accept.map((id) => { const have = this.core.s.shelf.some((p) => p?.recipe === id); return `<button class="offer ${id === this.gift ? 'on' : ''}" data-a="gift" data-v="${id}">${icon(`prod_${id}_1`, 84)}<span><b>${productName(id)}</b><em>${t('lang.gift.' + id)}</em><span class="needs">${have ? `<span class="tag small">${icon('ui_check', 24)}${t('desk.shelf')}</span>` : needs(this.core, id, 28)}</span></span></button>` }).join('')}${ok ? button('send', this.gift, icon('ui_heart', 34) + t('desk.send'), 'sendit') : button('prepare', this.gift, t(recipe(this.gift).unlockDay > this.core.s.day ? 'desk.later' : 'desk.grow'), 'sendit g')}</div>`
+    return head + paper(t('cust.' + l.who), t('desk.title'), t('letter.' + l.id.replace(/\d+/, SEASONS[this.core.town.seasonIndex])), `<div class="choice">${icon('ui_heart', 28)}<span>${t(l.id === l.who ? 'desk.choice' : 'desk.choice.season', { who: t('cust.' + l.who) })}</span></div>`) + `<div class="deskbar">${l.accept.map((id) => { const have = this.core.s.shelf.some((p) => p?.recipe === id); return `<button class="offer ${id === this.gift ? 'on' : ''}" data-a="gift" data-v="${id}">${icon(`prod_${id}_1`, 84)}<span><b>${productName(id)}</b><em>${t('lang.gift.' + id)}</em><span class="needs">${have ? `<span class="tag small">${icon('ui_check', 24)}${t('desk.shelf')}</span>` : needs(this.core, id, 28)}</span></span></button>` }).join('')}${ok ? button('send', this.gift, icon('ui_heart', 34) + t('desk.send'), 'sendit') : button('prepare', this.gift, t(recipe(this.gift).unlockDay > this.core.s.day ? 'desk.later' : 'desk.grow'), 'sendit g')}</div>`
   }
   private side(game: 'drop' | 'blocks', extra: string) {
     const r = this.T.runs[game]!, used = game === 'drop' && this.T.runs.drop!.shaken, short = used || this.core.s.dew < TOWN.powerDew

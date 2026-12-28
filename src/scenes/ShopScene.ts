@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { ART } from '../assets'
-import { BAL, decorItem } from '../core/data'
+import { BAL, FRIENDS, decorItem, recipe } from '../core/data'
 import type { GameEvent, Order, StationId } from '../core/types'
 import { locale, t } from '../i18n'
 import { PlaceScene, backsFor, type Img } from './base'
@@ -9,7 +9,7 @@ import { BUBBLE_Y, COIN, DRAWER, FEET, H, STATION_Y, W, custX, customerAt, jobPo
 /** Back to front: sky, clouds, far trees, ground, the town in the distance, then everything by its own shelf of numbers. */
 const D = { sky: 0, cloud: 1, far: 2, ground: 3, mini: 5, fence: 9, field: 10, plot: 12, crop: 20, girl: 40, cloth: 45, station: 50, stall: 60, shelf: 64, awning: 70, lights: 72, sign: 74, cust: 80, rope: 88, bubble: 100, tint: 120, glow: 125, drag: 140 }
 const INK = '#49312B', KINDS = ['bench', 'pot', 'tea'] as const
-const PROD = 0.475, GUEST = 0.96
+const GIRL = 206, PROD = 0.475, GUEST = 0.96
 type Tone = 'morning' | 'service' | 'closing' | 'night'
 /** Ripe crops are cut from the master painting; the younger stages are drawn on a taller canvas. */
 const cropFit = (i: Img) => { const tall = i.frame.height / ART > 100; i.setOrigin(0.5, tall ? 124 / 140 : 1); return tall ? 0.74 : 0.96 }
@@ -31,12 +31,13 @@ class CustomerView {
   private makeBubble(x: number) {
     const sc = this.sc, o = this.order, w = 118, h = 74, g = sc.add.graphics(), list: Phaser.GameObjects.GameObject[] = [g]
     const box = (grow: number, col: number) => { g.fillStyle(col).fillRoundedRect(-w / 2 - grow, -h / 2 - grow, w + grow * 2, h + grow * 2, 24 + grow).fillTriangle(-10 - grow, h / 2 - 1, 10 + grow, h / 2 - 1, 0, h / 2 + 11 + grow * 1.5) }
-    g.fillStyle(0x8a5a5e, 0.16).fillRoundedRect(-w / 2 + 3, -h / 2 + 6, w, h, 24); box(2.4, 0x715b52); box(0, o.wish ? 0xfff3cf : { item: 0xfff9f0, mood: 0xffe9ee, big: 0xeef5e8, gift: 0xf0eafa }[o.kind])
+    g.fillStyle(0x8a5a5e, 0.16).fillRoundedRect(-w / 2 + 3, -h / 2 + 6, w, h, 24); box(2.4, 0x715b52); box(0, o.wish ? 0xfff3cf : o.pal ? 0xffe3e6 : { item: 0xfff9f0, mood: 0xffe9ee, big: 0xeef5e8, gift: 0xf0eafa }[o.kind])
     const text = (tx: number, ty: number, s: string, width: number, size: number, lines: number) => list.push(sc.label(tx, ty, s, width, size, lines))
     if (o.kind === 'item') { list.push(sc.img(-34, -10, `prod_${o.recipe}_1`, 0.4)); text(25, -11, t('short.' + o.recipe), 66, 21, 2) }
     else if (o.kind === 'gift') { const n = o.got!.filter(Boolean).length; list.push(sc.img(-32, -11, `prod_${o.recipe}_${n ? 1 : 2}`, 0.44)); text(26, -13, t('short.' + o.recipe), 64, 21, 2); text(-10, 8, n ? '×1' : '×2', 40, 21, 1) }
     else if (o.kind === 'big') o.items!.forEach((r, i) => { const y = i ? 3 : -22, got = o.got![i]; list.push(sc.img(-42, y, got ? 'ui_check' : `prod_${r}_1`, got ? 0.42 : 0.25)); const n = sc.label(14, y, t('short.' + r), 84, 19, 1); if (got) n.setAlpha(0.45); list.push(n) })
     else { list.push(sc.img(-28, -8, 'mood_' + o.mood, 0.66)); text(24, -9, t('mood.' + o.mood), 66, 23, 1) }
+    if (o.pal) list.push(sc.img(w / 2 - 8, -h / 2 + 4, 'ui_heart', 0.46)); else if (o.recipe && recipe(o.recipe).season !== undefined) list.push(sc.img(w / 2 - 8, -h / 2 + 4, 'ui_petal', 0.46))
     if (o.wish) list.push(sc.img(w / 2 - 8, -h / 2 + 4, 'ui_star', 0.52))
     this.hearts = [0, 1].map((i) => { const px = (o.first ? -11 : -33) + i * 21, back = sc.img(px, h / 2 - 9, 'ui_heart', 0.3).setAlpha(0.2), front = sc.img(px, h / 2 - 9, 'ui_heart', 0.3); if (o.first) { back.setVisible(false); front.setVisible(false) } list.push(back, front); return front })
     this.percent = null; if (!o.first) { this.percent = sc.label(26, h / 2 - 9, '100%', 70, 21, 1); list.push(this.percent) }
@@ -63,7 +64,7 @@ export class ShopScene extends PlaceScene {
   private shelf: (Img | null)[] = Array(BAL.shelfSlots).fill(null); private shelfKey: string[] = Array(BAL.shelfSlots).fill(''); private locks: Img[] = []
   private st = {} as Record<StationId, Station>
   private decor: Record<string, Img | null> = {}; private critter: Img | null = null
-  private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = 176
+  private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = GIRL; private hop = -1e4; private wall: Phaser.GameObjects.GameObject[] = []; private wallKey = ''
   private tint!: Phaser.GameObjects.Rectangle; private bulbs: Img[] = []; private flies: Img[] = []; private tone: Tone = 'service'
   private sel = -1; private marks!: Phaser.GameObjects.Graphics; private rings!: Phaser.GameObjects.Graphics; private ringAt = 0
   private drag: { shelf: number; img: Img; moved: boolean; x: number; y: number } | null = null
@@ -96,8 +97,8 @@ export class ShopScene extends PlaceScene {
     }
     this.img(30, 556, 'prop_can', 0.86).setDepth(D.girl); this.img(494, 566, 'prop_basket', 0.86).setDepth(D.girl)
     this.img(880, 330, 'prop_pots', 0.62).setOrigin(0.5, 1).setDepth(D.stall - 1)
-    this.cat = this.img(536, 408, 'mochi_sleep', 1).setOrigin(0.5, 0.94).setDepth(D.girl - 1)
-    this.girl = this.img(650, 474, 'girl_idle').setOrigin(0.5, 1).setDepth(D.girl)
+    this.cat = this.img(530, 412, 'mochi_sleep', 1).setOrigin(0.5, 0.94).setDepth(D.girl - 1)
+    this.girl = this.img(668, 474, 'girl_idle').setOrigin(0.5, 1).setDepth(D.girl)
     this.img(690, 526, 'table', 0.96).setDepth(D.girl + 2)
     for (const st of KINDS) {
       const { x, y } = jobPos(st)
@@ -173,7 +174,20 @@ export class ShopScene extends PlaceScene {
     const put = (slot: string, x: number, y: number, depth: number, s: number, oy: number) => { const id = eq[slot as keyof typeof eq]; this.decor[slot]?.destroy(); this.decor[slot] = id ? this.img(x, y, decorItem(id).id, s).setOrigin(0.5, oy).setDepth(depth) : null }
     put('awning', 1068, 116, D.awning, 0.96, 0); put('lights', 1068, 182, D.lights, 0.62, 0); put('sign', 1068, 108, D.sign, 0.92, 0.5); put('cloth', 690, 482, D.cloth, 0.96, 0); put('mat', 536, 410, D.girl - 2, 0.86, 0.6); put('ground', 836, 420, D.girl - 1, 0.74, 0.92)
     const theme = this.core.completeTheme(), kind = theme && { picnic: 'squirrel', mint: 'duckling', dream: 'hedgehog', golden: 'sparrow' }[theme]
+    this.syncWall()
     if (this.critter?.name !== (kind ?? '')) { this.critter?.destroy(); this.critter = null; if (kind) { this.critter = this.img(this.calm ? 530 : -60, 560, 'critter_' + kind, 0.8).setOrigin(0.5, 0.92).setDepth(D.girl + 1).setFlipX(true); this.critter.name = kind; if (!this.calm) this.tweens.add({ targets: this.critter, x: 420, duration: 3200, ease: 'Sine.Out', onComplete: () => this.critter?.setFlipX(false) }) } }
+  }
+  /** Best friends hang their picture on a line beside the stall. */
+  private syncWall() {
+    const who = FRIENDS.filter((f) => this.core.friendshipStep(f.id) >= 3).map((f) => f.id), key = who.join(); if (key === this.wallKey) return
+    this.wallKey = key; for (const o of this.wall) o.destroy(); this.wall = []; if (!who.length) return
+    const x0 = 706, x1 = 898, sag = (x: number) => 196 + 14 * (1 - ((x - (x0 + x1) / 2) / ((x1 - x0) / 2)) ** 2), g = this.add.graphics().setDepth(D.stall - 2); this.wall.push(g)
+    g.lineStyle(3, 0x8a6a58).beginPath().moveTo(x0, sag(x0)); for (let x = x0; x <= x1; x += 8) g.lineTo(x, sag(x)); g.strokePath()
+    who.forEach((id, i) => {
+      const x = (x0 + x1) / 2 + (i - (who.length - 1) / 2) * 38, y = sag(x), a = [-4, 3, -2, 4, -3][i], c = this.add.container(x, y).setAngle(a).setDepth(D.stall - 1), p = this.add.graphics()
+      p.fillStyle(0x715b52).fillRoundedRect(-18, -1, 36, 46, 4).fillStyle(0xfffaf1).fillRoundedRect(-16.4, 0.6, 32.8, 42.8, 3).fillStyle([0xf7dcd8, 0xfbeec4, 0xdfead6, 0xe6dff2, 0xd8e7ef][i]).fillRect(-13.4, 4, 26.8, 29); const im = this.img(0, 19, `cust_${id}_happy`, 1); im.setScale(27 / Math.max(im.frame.width, im.frame.height))
+      p.fillStyle(0xd98a9a).fillRoundedRect(-3, -6, 6, 11, 2); c.add([p, im, this.img(0, 38, 'ui_heart', 0.14)]); this.wall.push(c)
+    })
   }
   setTone(tone: Tone) {
     this.tone = tone; if (!this.tint) return
@@ -182,7 +196,7 @@ export class ShopScene extends PlaceScene {
     this.tweens.add({ targets: this.tint, alpha: a, duration: this.calm ? 1 : 900 })
     for (const b of this.bulbs) this.tweens.add({ targets: b, alpha: tone === 'night' ? 0.55 : tone === 'closing' ? 0.35 : 0, duration: this.calm ? 1 : 900 })
   }
-  private cheer(ms: number) { this.frame(this.girl, 'girl_cheer'); this.girlH = 186; this.girlUntil = this.time.now + ms }
+  private cheer(ms: number) { this.frame(this.girl, 'girl_cheer'); this.girlH = GIRL + 8; this.hop = this.time.now; this.girlUntil = this.time.now + ms }
 
   private onEvent(e: GameEvent) {
     const { sound, ui } = this.d, here = ui.screen === 'shop'
@@ -195,7 +209,7 @@ export class ShopScene extends PlaceScene {
           const f = this.img(x, y, 'item_' + e.crop, 0.8).setDepth(505); this.tweens.chain({ targets: f, tweens: [{ y: y - 40, scale: 0.92 / ART, duration: 160, ease: 'Sine.Out' }, { x: DRAWER.x, y: DRAWER.y, scale: 0.42 / ART, duration: 260, ease: 'Sine.In' }], onComplete: () => f.destroy() })
           this.fx.emit('fx_petal', x, y - 10, { n: 4, speed: 110, up: 60, g: 260, s: 0.7, life: 0.7 })
         }
-        if (e.combo > 1) ui.combo(e.combo, x, y - 52); if (e.amount > 1) this.float(x, y - 30, '×' + e.amount, 26, 'item_' + e.crop)
+        if (this.time.now - this.hop > 300) this.hop = this.time.now; if (e.combo > 1) ui.combo(e.combo, x, y - 52); if (e.amount > 1) this.float(x, y - 30, '×' + e.amount, 26, 'item_' + e.crop)
         this.syncPlots(); break
       }
       case 'ripened': sound.dew(); this.fx.emit('ui_dew', plotX(e.plot), plotY(e.plot) - 40, { n: 6, speed: 60, g: 320, s: 0.3, life: 0.7 }); this.syncPlots(); break
@@ -222,6 +236,7 @@ export class ShopScene extends PlaceScene {
       }
       case 'phase': this.syncAll(); this.select(-1); this.cancelInput(); this.setTone(e.phase === 'SERVICE' ? 'service' : e.phase === 'CLOSING' ? 'closing' : 'morning'); this.nextSpawn = this.time.now + 700; break
       case 'upgraded': if (e.what === 'plots') this.plots.forEach((p, i) => { if (i < this.core.s.plotCount && p.stage === 'locked') this.fx.emit('fx_star', plotX(i), plotY(i), { n: 5, speed: 90 }) }); this.syncPlots(); this.syncShelf(); break
+      case 'story': this.syncWall(); break
       case 'decor': this.syncDecor(); { const im = this.decor[decorItem(e.id).slot]; if (im) this.fx.emit('fx_star', im.x, im.y + 20, { n: 12, speed: 160, spread: 120 }) } break
       case 'state': this.syncShelf(); break
     }
@@ -337,8 +352,8 @@ export class ShopScene extends PlaceScene {
       if (busy && st !== 'bench' && !calm && time > this.steamAt) { this.steamAt = time + 280; this.fx.emit('fx_steam', stationX[st], 424, { speed: 10, up: 38, life: 1.1, s: 0.5, spread: 22, alpha: 0.6 }) }
     }
     for (const v of this.cust) if (v?.c.active && !v.leaving) { if (!calm) v.body.setScale(GUEST / ART, (GUEST + 0.014 * Math.sin(now * 2.3 + v.base)) / ART); v.showPatience(core.patience(v.order).hearts) }
-    if (this.girlUntil && time > this.girlUntil) { this.girlUntil = 0; this.girlH = 176; this.frame(this.girl, 'girl_idle') }
-    const gk = this.girlH / this.girl.frame.height; this.girl.setOrigin(0.5, 1).setScale(gk, gk * (calm ? 1 : 1 + 0.008 * Math.sin(now * 2)))
+    if (this.girlUntil && time > this.girlUntil) { this.girlUntil = 0; this.girlH = GIRL; this.frame(this.girl, 'girl_idle') }
+    const up = calm ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, (time - this.hop) / 340))), gk = this.girlH / this.girl.frame.height; this.girl.setY(478 - 13 * up).setAngle(-2.5 * up).setOrigin(0.5, 1).setScale(gk, gk * (calm ? 1 : 1 + 0.008 * Math.sin(now * 2)))
     if (!calm) {
       this.cat.setScale(1 / ART, (1 + 0.03 * Math.sin(now * 1.1)) / ART); if (core.s.town.lots.mill) this.blades.rotation += dt * 0.5
       this.clouds.forEach((c, i) => { c.x += dt * (4 + i * 3); if (c.x > W + 140) c.x = -140 })

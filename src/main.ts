@@ -121,6 +121,7 @@ async function boot() {
       const basket = known ? core.offlineBasket() : null; if (basket) ui.offerBasket(basket); else core.touch()
       ui.resume(); if (known) setTimeout(() => core.visit(), 1200); scene.setTone(core.s.phase === 'SERVICE' ? 'service' : core.s.phase === 'CLOSING' ? 'closing' : 'morning'); if (core.s.phase === 'CLOSING') sound.play('night')
       if (core.dayFinished) core.closeShop()
+      if (!core.save.seen.includes('opening')) { if (core.s.day === 1 && !core.s.ordersDone) ui.tale(); else core.meet('opening') }
       save(); tick = performance.now(); requestAnimationFrame(loop)
       // The town is the next place to visit, so its pictures come quietly once the shop is up.
       setTimeout(() => { loadLate().catch(() => {}); loadBacks(backsFor('town', core.s.town.season)).catch(() => {}) }, 1500)

@@ -24,6 +24,8 @@ export interface Order {
   arrivedAt?: number
   items?: string[]; got?: boolean[]
   recipe?: string; mood?: Mood; line?: number; wish?: boolean
+  /** An old friend's favourite: pays more and warms the heart twice. From fifteen hearts on. */
+  pal?: boolean
   /** The least fresh part handed over so far, for orders that come in two parts. */
   fresh?: number
   /** The very first order never runs a patience clock and always pays the same. */
@@ -31,7 +33,7 @@ export interface Order {
 }
 export interface DewLog { orders: number; friend: number; swipe: number; away: number; fest: number; market: number; task: number; visit: number }
 /** Every reason coins can move. base to combo are the parts of one payment; before is what an older save could not explain. */
-export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'task' | 'visit'
+export type CoinSource = 'base' | 'town' | 'patience' | 'combo' | 'sale' | 'letter' | 'bakery' | 'rescue' | 'basket' | 'before' | 'tip' | 'seeds' | 'grow' | 'decor' | 'repair' | 'market' | 'pal' | 'task' | 'visit'
 export interface DayStats { income: number; orders: number; tips: number; seeds: number; petals: number; guests: Record<string, number>; dew: DewLog; tipDoubled: boolean; hearts: number; delivered: number; moodRight: number; tipTaken: boolean; bestCombo: number
   /** What the guests paid, counted only as far as each gift was still fresh. The tip jar is a share of this. */
   jar: number
@@ -74,6 +76,8 @@ export interface RunState {
   codex: { crops: string[]; products: string[]; stories: string[]; moods: Mood[] }
   stickers: Partial<Record<Mood, number>>
   wishDate: string
+  /** The real date each sticker or stamp was first earned. Missing for those from before dates were kept. */
+  dates: Record<string, string>
   sprinkler: boolean
   /** Things that happen at most once a day. */
   today: { rescue?: boolean; event?: boolean; market?: number }

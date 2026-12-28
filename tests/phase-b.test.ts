@@ -33,7 +33,7 @@ describe('B-1 market', () => {
     s.market.pick = 'gift'; expect(marketRate('gift', 'spring_posy', 'gift')).toBe(0.3); s.market.pick = 'seeds'; s.coins = 50; expect(g.seedPrice('peony')).toBe(7); g.s.plots[0].crop = null; g.plant(0, 'peony'); expect([s.coins, s.stats.saved]).toEqual([43, 3])
     s.market.pick = 'heart'; s.orders[0] = order(6, { kind: 'mood', mood: 'cheer', recipe: undefined }); s.shelf[0] = { recipe: 'spring_posy', tier: 1 }; const dew = s.dew; g.deliver(0, 0); expect(s.dew).toBe(dew + 1); expect(s.stats.dew.market).toBe(1)
   })
-  it('every line still adds up to the purse', () => { for (let seed = 1; seed < 9; seed++) { const { g } = make(seed); for (let d = 0; d < 8; d++) { playDay(g, 1500, true, seed + d); g.closeShop(); g.doubleTip(); expect(g.s.stats.from + purseChange(g.s.stats)).toBe(g.s.coins); expect(purseChange(g.s.stats, ['base', 'town', 'market', 'patience', 'combo'])).toBe(g.s.stats.orders); g.nextDay() } } })
+  it('every line still adds up to the purse', () => { for (let seed = 1; seed < 9; seed++) { const { g } = make(seed); for (let d = 0; d < 8; d++) { playDay(g, 1500, true, seed + d); g.closeShop(); g.doubleTip(); expect(g.s.stats.from + purseChange(g.s.stats)).toBe(g.s.coins); expect(purseChange(g.s.stats, ['base', 'town', 'market', 'pal', 'patience', 'combo'])).toBe(g.s.stats.orders); g.nextDay() } } })
 })
 describe('B-2 freshness', () => {
   it('full, then fading, then none; the price never moves and nothing disappears', () => {

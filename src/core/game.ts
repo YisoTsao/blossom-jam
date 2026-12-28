@@ -285,8 +285,11 @@ export class Game {
     }
     if (this.mergeOpen && (n + 1) % BAL.giftEvery === 0) { const known = open.filter((x) => s.codex.products.includes(x.id + ':1')); return { customer: who.id, kind: 'gift', recipe: pick(known.length ? known : open).id, got: [false, false] } }
     if (s.day >= BAL.bigFromDay && roll < BAL.bigChance) { const a = some(); let b = some(); for (let i = 0; i < 6 && b === a; i++) b = some(); return { customer: who.id, kind: 'big', items: [a, b], got: [false, false] } }
-    return { customer: who.id, kind: 'item', recipe: some() }
+    const wish = some(), pal = this.friendshipStep(who.id) >= BAL.palFromStep ? this.favourite(who.id) : null
+    return pal && rng(mix(s.seed, s.day, n, salt, 91))() < BAL.palChance ? { customer: who.id, kind: 'item', recipe: pal, pal: true } : { customer: who.id, kind: 'item', recipe: wish }
   }
+  /** The best gift this neighbour loves among those that can be made without waiting for a season. */
+  favourite(id: string): string | null { return (customer(id).accept ?? []).filter((r) => recipe(r).unlockDay <= this.s.day).sort((a, b) => recipe(b).price - recipe(a).price)[0] ?? null }
   /** What this order still waits for. Mood orders have no fixed answer. */
   wants(o: Order): Product[] {
     if (o.kind === 'mood') return []
@@ -344,8 +347,8 @@ export class Game {
     const right = o.kind === 'mood', featured = right && !!this.featured && o.mood === this.featured, fresh = Math.min(o.fresh ?? 1, this.freshness(p).tip)
     const list = o.kind === 'big' ? o.items!.map((r) => [r, priceOf(r, 1)] as const) : [[p.recipe, o.kind === 'gift' && p.tier === 1 ? priceOf(p.recipe, 1) * 2 : priceOf(p.recipe, o.kind === 'gift' ? p.tier : 1)] as const]
     const plain = list.reduce((a, [, n]) => a + n, 0), lift = list.reduce((a, [r, n]) => a + n * (1 + marketRate(this.market, r, o.kind)), 0), whole = (x: number) => (o.first ? plain : Math.round(x + 1e-6))
-    const town = whole(plain * this.town.bonus), base = whole(lift * this.town.bonus), quick = lift * this.town.bonus * (1 + this.patience(o).bonus), most = whole(quick * this.combo.mult) - base, wait = Math.round((whole(quick) - base) * fresh), tip = Math.round(most * fresh)
-    return { base, coins: base + tip, tip, fresh, lost: most - tip, parts: { base: plain, town: town - plain, market: base - town, patience: wait, combo: tip - wait }, hearts: (o.kind === 'big' ? BAL.bigHearts : right ? BAL.moodHearts : 1) * (featured ? 2 : 1), featured }
+    const more = o.pal ? 1 + BAL.palBonus : 1, town = whole(plain * this.town.bonus), fair = whole(lift * this.town.bonus), base = whole(lift * this.town.bonus * more), quick = lift * this.town.bonus * more * (1 + this.patience(o).bonus), most = whole(quick * this.combo.mult) - base, wait = Math.round((whole(quick) - base) * fresh), tip = Math.round(most * fresh)
+    return { base, coins: base + tip, tip, fresh, lost: most - tip, parts: { base: plain, town: town - plain, market: fair - town, pal: base - fair, patience: wait, combo: tip - wait }, hearts: (o.pal ? BAL.palHearts : o.kind === 'big' ? BAL.bigHearts : right ? BAL.moodHearts : 1) * (featured ? 2 : 1), featured }
   }
   /** Checks everything first, then changes the state in one go. Views hear about it afterwards. */
   deliver(slot: number, shelf: number) {
@@ -361,7 +364,7 @@ export class Game {
     const q = this.quote(o, p)
     s.streak = this.combo.n + 1; s.lastDeliverAt = s.guest
     s.shelf[shelf] = null; s.orders[slot] = null; s.ordersDone++
-    const { parts, fresh, lost: _, ...paid } = q; for (const k of ['base', 'town', 'market', 'patience', 'combo'] as const) this.earn(parts[k], k)
+    const { parts, fresh, lost: _, ...paid } = q; for (const k of ['base', 'town', 'market', 'pal', 'patience', 'combo'] as const) this.earn(parts[k], k)
     s.stats.orders += q.coins; s.stats.jar += Math.round(q.coins * fresh); s.stats.tips += q.tip; s.stats.delivered++
     if (o.kind === 'mood') { s.stats.moodRight++; for (const m of recipe(p.recipe).moods) if (!s.codex.moods.includes(m)) s.codex.moods.push(m) }
     this.emit({ type: 'delivered', slot, order: o, product: p, ...paid, shelf })
@@ -389,10 +392,13 @@ export class Game {
     s.hearts += n; s.friendship[id] = (s.friendship[id] ?? 0) + n
     for (let k = before + 1; k <= this.friendshipStep(id); k++) {
       if (!s.codex.stories.includes(`${id}:${k}`)) s.codex.stories.push(`${id}:${k}`)
+      if (k === 1) this.dated('friend/' + id)
       const gift = k === 2 ? c.gift : undefined; if (gift && !s.decor.owned.includes(gift)) s.decor.owned.push(gift)
       s.dew += BAL.dewFriend; s.stats.dew.friend += BAL.dewFriend; this.emit({ type: 'dew', amount: BAL.dewFriend, slot }); this.emit({ type: 'story', customer: id, step: k, gift })
     }
   }
+  /** Remembers the first time only. */
+  dated(key: string, r: RunState = this.s) { r.dates[key] ??= this.today() }
   get dayFinished() { return this.s.phase === 'SERVICE' && this.s.ordersDone >= this.total }
 
   // ---- rewards tied to the real world ----
@@ -402,7 +408,7 @@ export class Game {
     this.save.externalClaims.push(id); if (this.save.externalClaims.length > 60) this.save.externalClaims.shift()
     f(this.save.run); if (this.save.opening) f(this.save.opening); return true
   }
-  private star(m: Mood) { const d = this.today(); if (this.external('star/' + d, (r) => { r.wishDate = d; r.stickers[m] = (r.stickers[m] ?? 0) + 1 })) this.emit({ type: 'sticker', mood: m }) }
+  private star(m: Mood) { const d = this.today(); if (this.external('star/' + d, (r) => { r.wishDate = d; if (!r.stickers[m]) this.dated('mood/' + m, r); r.stickers[m] = (r.stickers[m] ?? 0) + 1 })) this.emit({ type: 'sticker', mood: m }) }
   /** Gift waiting after four hours away. Going backwards in time counts as zero. */
   offlineBasket() { const away = this.real() - this.save.seenAt; return away >= BAL.basketHours * 3600e3 ? { id: 'away/' + this.save.seenAt, dew: BAL.basketDew, coins: Math.floor(this.s.lastIncome * BAL.basketShare) } : null }
   claimBasket(b: { id: string; dew: number; coins: number }, triple: boolean) {

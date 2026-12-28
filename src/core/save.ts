@@ -16,7 +16,7 @@ export function newRun(seed: number): RunState {
     inventory: {}, bound: 0, shelf: Array(BAL.shelfSlots).fill(null), jobs: { bench: [], pot: [], tea: [] },
     orders: [null, null, null], nextUid: 1, friendship: {},
     decor: { owned: DECOR.filter((d) => d.price === 0 && !d.gift && d.season === undefined).map((d) => d.id), equipped: { awning: 'awning_pink', cloth: 'cloth_plain', lights: 'lights_plain', sign: 'sign_plain' } },
-    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', sprinkler: false, today: {}, paid: [], stats: emptyStats(BAL.startCoins), lastIncome: 0, tutorial: 0, lastSeed: null, market: null, town: newTown(),
+    codex: { crops: [], products: [], stories: [], moods: [] }, stickers: {}, wishDate: '', dates: {}, sprinkler: false, today: {}, paid: [], stats: emptyStats(BAL.startCoins), lastIncome: 0, tutorial: 0, lastSeed: null, market: null, town: newTown(),
   }
 }
 export function newGame(now: number, seed = mix(now, now / 65536)): SaveV6 {
@@ -94,7 +94,7 @@ function readRun(raw: Raw): RunState {
     orders: [0, 1, 2].map((i) => readOrder(list(raw.orders)[i])), friendship: counts(raw.friendship),
     decor: { owned: [...new Set([...d.decor.owned, ...list(dec.owned) as string[]])], equipped: Object.fromEntries(Object.entries(dec.equipped ?? {}).filter(([, id]) => decorIds.has(id as string))) },
     codex: { crops: list(cod.crops) as string[], products: list(cod.products) as string[], stories: list(cod.stories) as string[], moods: list(cod.moods) as RunState['codex']['moods'] },
-    stickers: counts(raw.stickers), wishDate: String(raw.wishDate ?? ''), sprinkler: !!raw.sprinkler, today: isObj(raw.today) ? raw.today : {}, paid: list(raw.paid).filter((x): x is string => typeof x === 'string'),
+    stickers: counts(raw.stickers), wishDate: String(raw.wishDate ?? ''), dates: Object.fromEntries(Object.entries(isObj(raw.dates) ? raw.dates : {}).filter(([, v]) => typeof v === 'string')) as Record<string, string>, sprinkler: !!raw.sprinkler, today: isObj(raw.today) ? raw.today : {}, paid: list(raw.paid).filter((x): x is string => typeof x === 'string'),
     lastSeed: cropIds.has(raw.lastSeed as string) ? raw.lastSeed as string : null,
     market: isObj(mk) && list(mk.options).length && list(mk.options).every(isMarket) ? { day: int(mk.day), options: mk.options as MarketId[], pick: isMarket(mk.pick) ? mk.pick : null } : null,
     stats: readStats(raw.stats, int(raw.coins)), town: readTown(raw.town),
