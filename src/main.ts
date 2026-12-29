@@ -4,7 +4,7 @@ import { Sound } from './audio'
 import { clock } from './clock'
 import { Game } from './core/game'
 import { newGame } from './core/save'
-import type { SaveV6 } from './core/types'
+import type { SaveV7 } from './core/types'
 import { pickLocale, setLocale, t } from './i18n'
 import { analytics, createPlatform, track } from './platform'
 import { BAR, PREVIEW, finished, inMemory, previewBar } from './preview'
@@ -21,11 +21,11 @@ import { UI } from './ui/ui'
 
 const $ = (id: string) => document.getElementById(id)!
 const when = (ms: number) => new Date(ms).toLocaleString(document.documentElement.lang === 'zh-Hant' ? 'zh-TW' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const card = (title: string, s: SaveV6) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
+const card = (title: string, s: SaveV7) => { const b = brief(s); return `<div class="box"><b>${t(title)}</b><p>${t('save.brief', { day: b.day, coins: num(b.coins), at: when(b.at) })}</p></div>` }
 const freeze = () => new Promise<never>(() => {})
 
 /** Finds the player's save. Anything other than "there is none" asks before going on. */
-async function openSave(store: Store): Promise<{ save: SaveV6; known: boolean }> {
+async function openSave(store: Store): Promise<{ save: SaveV7; known: boolean }> {
   for (;;) {
     const r = store.load(); if (r.save) return { save: r.save, known: true }
     if (r.state === 'new') return { save: newGame(clock.now()), known: false }
@@ -103,7 +103,9 @@ async function boot() {
   // ---- one clock: play time stops while the page is hidden, unfocused, upright, or asking something ----
   let away = false
   const upright = matchMedia('(orientation:portrait) and (pointer:coarse)')
-  const running = () => !document.hidden && !away && !gateOpen() && !upright.matches && !stopped
+  // Nothing ages before the player can see it: the clock starts once the loading picture is gone, and a shop that was already open waits for the first touch, or five seconds.
+  let live = false
+  const running = () => live && !document.hidden && !away && !gateOpen() && !upright.matches && !stopped
   const leave = () => { away = true; for (const p of Object.values(scenes)) p.cancelInput(); sound.setAway(true); $('stage').classList.add('away') }
   const back = () => { away = false; sound.setAway(false); $('stage').classList.remove('away') }
   addEventListener('blur', leave); addEventListener('focus', back); addEventListener('pointerdown', () => { if (away) back() }, true)
@@ -119,7 +121,11 @@ async function boot() {
   game.events.once('ready', () => {
     game.scene.add('shop', scene, true, { core, sound, ui, k })
     requestAnimationFrame(() => {
-      $('boot').style.opacity = '0'; setTimeout(() => $('boot').remove(), 400); platform.loadingStop(); track('ready')
+      $('boot').style.opacity = '0'; setTimeout(() => {
+        $('boot').remove(); const go = () => { if (live) return; live = true; ui.waiting = false; removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true) }
+        if (!known || PREVIEW || core.s.phase !== 'SERVICE') { go(); return }
+        ui.toast(t('back.wait'), 'ui_sun'); addEventListener('pointerdown', go, true); addEventListener('keydown', go, true); setTimeout(go, 5000)
+      }, 400); platform.loadingStop(); track('ready')
       const basket = known ? core.offlineBasket() : null; if (basket) ui.offerBasket(basket); else core.touch()
       // The opening comes before anything counts as play.
       if (!core.save.seen.includes('opening')) { if (core.s.day === 1 && !core.s.ordersDone) ui.tale(); else core.meet('opening') }

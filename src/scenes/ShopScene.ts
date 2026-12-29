@@ -9,6 +9,8 @@ import { BUBBLE_Y, COIN, DRAWER, FEET, H, MILL, STATION_Y, W, custX, customerAt,
 /** Back to front: sky, clouds, far trees, ground, the town in the distance, then everything by its own shelf of numbers. */
 const D = { sky: 0, cloud: 1, far: 2, ground: 3, mini: 5, fence: 9, field: 10, plot: 12, crop: 20, girl: 40, cloth: 45, station: 50, stall: 60, shelf: 64, awning: 70, lights: 72, sign: 74, cust: 80, rope: 88, bubble: 100, tint: 120, glow: 125, drag: 140 }
 const INK = '#49312B', KINDS = ['bench', 'pot', 'tea'] as const
+/** Middle of the little label under each gift on the shelf. */
+const AGE_Y = 17
 const HOME = { x: 336, y: 588 }, GIRL = 206, PROD = 0.475, GUEST = 0.96
 type Tone = 'morning' | 'service' | 'closing' | 'night'
 /** Ripe crops are cut from the master painting; the younger stages are drawn on a taller canvas. */
@@ -66,7 +68,7 @@ export class ShopScene extends PlaceScene {
   private decor: Record<string, Img | null> = {}; private critter: Img | null = null
   private cat!: Img; private girl!: Img; private girlUntil = 0; private girlH = GIRL; private hop = -1e4; private wall: Phaser.GameObjects.GameObject[] = []; private wallKey = ''; private ham: Img | null = null; private hamTo = { x: HOME.x, y: HOME.y, until: 0 }
   private tint!: Phaser.GameObjects.Rectangle; private bulbs: Img[] = []; private flies: Img[] = []; private tone: Tone = 'service'
-  private sel = -1; private marks!: Phaser.GameObjects.Graphics; private rings!: Phaser.GameObjects.Graphics; private ringAt = 0
+  private sel = -1; private marks!: Phaser.GameObjects.Graphics; private rings!: Phaser.GameObjects.Graphics; private ringAt = 0; private ages: Phaser.GameObjects.Text[] = []; private urgent: number[] = []
   private drag: { shelf: number; img: Img; moved: boolean; x: number; y: number } | null = null
   private swipe: { mode: 'harvest' | 'plant' | null; combo: number; x: number; y: number; x0: number; y0: number; seen: Set<number>; broke?: boolean } | null = null
   private press: { kind: 'cust' | 'station'; i: number; st?: StationId; x: number; y: number } | null = null
@@ -109,7 +111,7 @@ export class ShopScene extends PlaceScene {
     for (let i = 0; i < BAL.shelfSlots; i++) this.locks.push(this.img(slotX(i), slotY(i) - 2, 'slot_locked', 0.76).setDepth(D.shelf))
     this.img(1062, 534, 'rope', 1).setDepth(D.rope)
     this.marks = this.add.graphics().setDepth(D.shelf + 2)
-    this.rings = this.add.graphics().setDepth(D.shelf + 1.5)
+    this.rings = this.add.graphics().setDepth(D.shelf + 1.5); this.ages = Array.from({ length: BAL.shelfSlots }, (_, i) => this.label(slotX(i), slotY(i) + AGE_Y, '', 84, 18, 1).setDepth(D.shelf + 1.6))
     this.tint = this.add.rectangle(0, 0, W, H, 0xffffff, 0).setOrigin(0).setDepth(D.tint).setBlendMode(Phaser.BlendModes.MULTIPLY)
     for (let i = 0; i < 7; i++) this.bulbs.push(this.img(890 + i * 60, 202, 'fx_glow', 0.8).setTint(0xffd68a).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
     for (let i = 0; i < 12; i++) this.flies.push(this.img(Math.random() * W, 180 + Math.random() * 380, 'fx_glow', 0.14 + Math.random() * 0.1).setDepth(D.glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
@@ -162,13 +164,19 @@ export class ShopScene extends PlaceScene {
     if (this.sel >= 0 && !this.core.s.shelf[this.sel]) this.select(-1)
     this.drawMarks()
   }
-  /** A small ring by each gift: green while it earns the full tip, then honey while the tip fades, then gone. */
+  /** A label under each gift: the seconds left while it earns the full tip, then grey while the tip fades, then the plain price. Nothing is ever thrown away. */
   private drawRings() {
-    const g = this.rings; g.clear()
+    const g = this.rings, tips = this.core.settings.tips, want = new Set<string>(); g.clear(); this.urgent = []
+    if (tips) for (const o of this.core.s.orders) if (o) for (const p of this.core.s.shelf) if (p && this.core.accepts(o, p)) want.add(p.recipe + p.tier)
     this.core.s.shelf.forEach((p, i) => {
-      const im = this.shelf[i]; if (!p || !im || this.tweens.isTweening(im) || this.drag?.shelf === i && this.drag.moved) return
-      const f = this.core.freshness(p), x = slotX(i) + 29, y = slotY(i) - 17, k = f.left > 0 ? f.left / f.full : f.tip; if (!k) return
-      g.fillStyle(0xfff9f0, 1).fillCircle(x, y, 10.5).lineStyle(2, 0x715b52, 0.55).strokeCircle(x, y, 10.5).fillStyle(f.left > 0 ? 0x7c9f7c : 0xe5b04f, 1).slice(x, y, 8.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(0.9999, k)).fillPath()
+      const im = this.shelf[i], age = this.ages[i], show = !!p && !!im && !this.tweens.isTweening(im) && !(this.drag?.shelf === i && this.drag.moved); age.setVisible(show); if (!show) return
+      const f = this.core.freshness(p!), old = f.left <= 0, soon = !old && f.left <= BAL.freshWarn, text = old ? t(f.tip > 0 ? 'shelf.late' : 'shelf.plain') : t('sec', { n: Math.ceil(f.left) })
+      if (age.text !== text) age.setText(text)
+      const x = slotX(i), y = slotY(i) + AGE_Y, w = Math.max(40, age.width + 14)
+      g.fillStyle(old ? 0xe4ddd6 : soon ? 0xffe2a8 : 0xeaf4e4, 1).fillRoundedRect(x - w / 2, y - 10.5, w, 21, 10.5).lineStyle(1.8, old ? 0x8d827a : soon ? 0xc98a2e : 0x7c9f7c, 1).strokeRoundedRect(x - w / 2, y - 10.5, w, 21, 10.5)
+      if (old) im!.setTint(0xbdb5ae).setAlpha(0.8); else im!.clearTint().setAlpha(1)
+      // About to lose its full tip while somebody is waiting for exactly this.
+      if (soon && want.has(p!.recipe + p!.tier)) { this.urgent.push(i); g.lineStyle(3.5, 0xe0902e, 1).strokeRoundedRect(x - 37, slotY(i) - 26, 74, 54, 12) }
     })
   }
   syncDecor() {
@@ -266,7 +274,7 @@ export class ShopScene extends PlaceScene {
     const s = slotAt(x, y); if (s >= 0) return !!this.core.s.shelf[s] || s >= this.core.s.shelfOpen
     const c = customerAt(x, y); return c >= 0 ? !!this.core.s.orders[c] : !!stationAt(x, y)
   }
-  private active() { return this.core.s.phase === 'SERVICE' && !this.d.ui.paused() }
+  private active() { return this.core.s.phase === 'SERVICE' && !this.d.ui.paused() && !this.d.ui.waiting }
   protected down(x: number, y: number) {
     if (!this.active()) return
     const slot = slotAt(x, y)
@@ -344,6 +352,7 @@ export class ShopScene extends PlaceScene {
     super.update(time, ms)
     const dt = Math.min(0.05, ms / 1000), now = time / 1000, calm = this.calm, core = this.core
     this.syncPlots(); if (time > this.ringAt) { this.ringAt = time + 150; this.drawRings() }
+    if (!calm) for (const i of this.urgent) this.shelf[i]?.setAlpha(0.72 + 0.28 * Math.cos(now * 6))
     this.plots.forEach((p, i) => {
       if (!p.crop.visible) return
       p.crop.setRotation(calm ? 0 : Math.sin(now * 2.2 + i * 1.7) * 0.025)
@@ -352,7 +361,7 @@ export class ShopScene extends PlaceScene {
     for (const st of KINDS) {
       const v = this.st[st], open = core.stations.includes(st), jobs = core.s.jobs[st], j = jobs[0], { x, y } = jobPos(st); v.img.setVisible(open)
       const pr = j ? core.jobProgress(st, 0) : 0, done = !!j && pr >= 1, busy = !!j && !done; v.ring.clear(); v.icon.setVisible(!!j); v.glow.setVisible(done)
-      const s = busy ? t('sec', { n: Math.ceil(core.jobLeft(st, 0)) }) : ''; if (v.time.text !== s) v.time.setText(s)
+      const left = busy ? core.jobLeft(st, 0) : 0, all = busy ? j.ms / 1000 : 0, s = busy ? t('sec', { n: Math.ceil(left) > all ? +all.toFixed(1) : Math.ceil(left) }) : ''; if (v.time.text !== s) v.time.setText(s)
       const m = jobs.length > 1 ? '+' + (jobs.length - 1) : ''; if (v.more.text !== m) v.more.setText(m)
       if (j) {
         v.ring.fillStyle(0xfff9f0, 1).fillCircle(x, y, 25).lineStyle(5, 0xe3c5aa, 1).strokeCircle(x, y, 25).lineStyle(6, done ? 0x7c9f7c : 0xe88fa0, 1).beginPath().arc(x, y, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pr).strokePath()

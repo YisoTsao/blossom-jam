@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { FRIENDS, crop } from '../src/core/data'
 import { Game } from '../src/core/game'
-import { newGame, parseSave, purseChange } from '../src/core/save'
+import { SAVE_VERSION, newGame, parseSave, purseChange } from '../src/core/save'
 import type { GameEvent, Order } from '../src/core/types'
 import type { Read, Storage } from '../src/platform'
 import { KEY, Store } from '../src/store'
@@ -56,12 +56,12 @@ describe('A-5 who gets the gift', () => {
 describe('saves from version 4 and 5', () => {
   for (const name of ['v4-day3-closing', 'v4-day4-service', 'v5-day5-service', 'v5-day7-morning', 'v5-day8-closing']) it(name, () => {
     const text = readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'), old = JSON.parse(text), p = parseSave(text, 2e12); if (p.state !== 'ok') throw new Error(p.state); const r = p.save.run
-    expect(p.from).toBe(old.version); expect(p.save.version).toBe(6); expect(p.save.settings).toEqual(old.settings); expect(p.save.legacy).toEqual(old.legacy); expect(r.tutorial).toBe(9)
+    expect(p.from).toBe(old.version); expect(p.save.version).toBe(SAVE_VERSION); expect(p.save.settings).toEqual({ ...old.settings, tips: true }); expect(p.save.legacy).toEqual(old.legacy); expect(r.tutorial).toBe(9)
     for (const k of ['coins', 'hearts', 'dew', 'day', 'phase', 'plotCount', 'shelfOpen', 'work', 'plots', 'jobs', 'orders', 'friendship', 'decor', 'codex', 'stickers', 'paid'] as const) expect(r[k], k).toEqual(old.run[k])
     expect(r.inventory).toEqual(Object.fromEntries(Object.entries(old.run.inventory).filter(([, n]) => n)))
     const q = old.run.town.daily, late = q && !q.done && q.have >= q.goal && old.run.phase !== 'CLOSING' ? q.petals : 0; expect(r.shelf.map((x) => x && { recipe: x.recipe, tier: x.tier })).toEqual(old.run.shelf.map((x: { recipe: string; tier: number } | null) => x && { recipe: x.recipe, tier: x.tier }))
     for (const k of ['open', 'season', 'lots', 'letters', 'letterDay', 'extra', 'best', 'total', 'runs'] as const) expect(r.town[k], k).toEqual(old.run.town[k]); expect([r.town.petals, r.town.points]).toEqual([old.run.town.petals + late, old.run.town.points + late])
-    const g = new Game(p.save, { now: () => 2e12, today: () => 'd' }); expect(adds(g)).toBe(old.run.coins); expect(g.s.stats.from).toBeGreaterThanOrEqual(0); expect(parseSave(JSON.stringify(p.save), 2e12)).toMatchObject({ state: 'ok', from: 6, save: p.save })
+    const g = new Game(p.save, { now: () => 2e12, today: () => 'd' }); expect(adds(g)).toBe(old.run.coins); expect(g.s.stats.from).toBeGreaterThanOrEqual(0); expect(parseSave(JSON.stringify(p.save), 2e12)).toMatchObject({ state: 'ok', from: SAVE_VERSION, save: p.save })
     if (r.phase === 'CLOSING') g.nextDay(); for (let i = 0; i < 3; i++) { playDay(g); g.closeShop(); expect(adds(g)).toBe(g.s.coins); g.nextDay() }
     const data = new Map([[KEY, text]]), disk: Storage = { read: (k): Read => ({ ok: true, value: data.get(k) ?? null }), write: (k, v) => { data.set(k, v); return true } }; const st = new Store(disk, () => 2e12), l = st.load(); expect(st.save(l.save!)).toBe(true); expect(data.get(KEY + '-from' + old.version)).toBe(text)
   })

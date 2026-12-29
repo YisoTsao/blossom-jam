@@ -63,16 +63,16 @@ describe('Q08 Q09 seasons', () => {
   it('a feast needs the evening, the fountain, the petals and a gift; repairs stay', () => {
     const g = open(); g.town.build('post'); g.town.build('fountain'); g.town.gain(130, 'event'); expect(g.town.festivalReady).toBe(true); expect(g.town.celebrate('spring_posy')).toBe(false)
     g.s.phase = 'CLOSING'; expect(g.town.celebrate('spring_posy')).toBe(false); g.s.inventory.daisy = 4; const p = g.s.town.petals; expect(g.town.celebrate('spring_posy')).toBe(true)
-    expect(g.s.town).toMatchObject({ season: 1, points: 0, petals: p }); expect(g.s.town.lots.fountain).toBe(1); expect(g.s.decor.owned).toContain('lights_cherry'); expect(g.town.celebrate('spring_posy')).toBe(false); expect(g.town.letter).toMatchObject({ id: 'season/1' })
+    expect(g.s.town).toMatchObject({ season: 0, feast: 0, feasts: [1, 0, 0, 0], points: 0, petals: p }); expect(g.s.town.lots.fountain).toBe(1); expect(g.s.decor.owned).toContain('lights_cherry'); expect(g.town.celebrate('spring_posy')).toBe(false); while (g.s.town.season < 1) { g.s.phase = 'CLOSING'; g.nextDay() } expect(g.s.day).toBe(BAL.seasonDays + 1); expect(g.town.letter).toMatchObject({ id: 'season/1' })
   })
   it('winter turns into a new year; old orders can be finished or swapped', () => {
     const g = open(); g.town.build('post'); g.town.build('fountain'); expect([0, 1, 2, 3, 4, 9].map(festivalGoal)).toEqual([100, 110, 120, 130, 130, 130])
-    for (let n = 0; n < 4; n++) { g.town.gain(130, 'event'); g.s.phase = 'CLOSING'; g.s.inventory.daisy = 4; if (n === 3) g.s.orders[0] = { uid: 5, customer: 'fox', kind: 'item', recipe: 'winter_tea' }; expect(g.town.celebrate('spring_posy')).toBe(true) }
+    for (let n = 0; n < 4; n++) { g.town.gain(130, 'event'); g.s.phase = 'CLOSING'; g.s.inventory.daisy = 4; if (n === 3) g.s.orders[0] = { uid: 5, customer: 'fox', kind: 'item', recipe: 'winter_tea' }; expect(g.town.celebrate('spring_posy')).toBe(true); const o = g.s.orders; while (g.s.town.season === n) { g.s.phase = 'CLOSING'; g.nextDay() } g.s.orders = o }
     expect(g.town.year).toBe(2); expect(g.town.seasonIndex).toBe(0); g.s.phase = 'SERVICE'; g.s.inventory = {}; expect(g.canSwap(0)).toBe(true); expect(g.swapOrder(0)).toBe(true); expect(g.reachable(g.s.orders[0]!)).toBe(true)
     g.s.orders[0] = { uid: 6, customer: 'fox', kind: 'item', recipe: 'winter_tea' }; g.s.shelf[0] = { recipe: 'winter_tea', tier: 1 }; expect(g.deliver(0, 0)).toBe(true)
   })
   it('spring ends without mini games, with and without the daily task', () => {
-    for (let seed = 0; seed < 10; seed++) for (const daily of [true, false]) { const g = make(seed), r = playSeason(g, 'shop', 1, 20, daily); expect(g.s.town.season).toBe(1); expect(r.petals.drop ?? 0).toBe(0); expect(r.firstFestival).toBeGreaterThanOrEqual(5); expect(r.firstFestival).toBeLessThanOrEqual(9) }
+    for (let seed = 0; seed < 10; seed++) for (const daily of [true, false]) { const g = make(seed), r = playSeason(g, 'shop', 1, 20, daily); expect(g.s.town.total.festivals).toBe(1); expect(r.petals.drop ?? 0).toBe(0); expect(r.firstFestival).toBeGreaterThanOrEqual(5); expect(r.firstFestival).toBeLessThanOrEqual(9) }
   })
   it('daily events happen once', () => {
     const g = open(); g.s.town.season = 2; g.s.plots[0] = { crop: 'apple', plantedAt: -1e6, growMs: 1, last: 'apple' }; g.s.plots[1] = { ...g.s.plots[0] }; g.harvest(0, 1); g.harvest(1, 2); expect(g.have('apple')).toBe(3)

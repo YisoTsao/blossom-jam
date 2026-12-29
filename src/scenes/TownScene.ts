@@ -40,7 +40,7 @@ export class TownScene extends PlaceScene {
     this.night = this.add.rectangle(0, 0, W, H, 0x7a78bd, 1).setOrigin(0).setDepth(900).setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(0)
     this.glows = [...LAMPS.map(([x, y]) => ['lamp', x - 6, y - 82, 1.1] as const), ...PANES].map(([n, x, y, s]) => this.img(x, y, 'fx_glow', s).setName(n).setTint(0xffcf80).setDepth(905).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0))
   }
-  /** What the map shows: during the feast still the season that is ending. */
+  /** What the map shows. */
   private season = 0
   protected refresh() {
     if (!this.partying) this.season = this.core.s.town.season
@@ -81,8 +81,7 @@ export class TownScene extends PlaceScene {
   /** Only what is standing gives light. */
   private lit(g: Img) { const n = g.name; return n === 'lamp' ? this.lamps[this.glows.indexOf(g)].visible : n === 'shop' || this.core.s.town.lots[n as LotId] > 0 }
   protected get air() { return this.season % 4 }
-  /** The evening of the feast. It belongs to the season that just ended, so it is drawn before the map changes. */
-  party(on: boolean) { this.partying = on; this.season = this.core.s.town.season - (on ? 1 : 0); this.refresh(); if (on) { this.frameOn(540, 400, 1.22, 900); for (const w of this.walkers) this.cheer(w, 9000) } else this.frameOn(W / 2, H / 2, 1, 1) }
+  party(on: boolean) { this.partying = on; this.season = this.core.s.town.season; this.refresh(); if (on) { this.frameOn(540, 400, 1.22, 900); for (const w of this.walkers) this.cheer(w, 9000) } else this.frameOn(W / 2, H / 2, 1, 1) }
   /** 900 ms: look at the house, swap its picture, look back. Rules and saving happened before this began. */
   repaired(l: LotId) {
     const i = this.houses[l], [x, y, w, h] = TOWN_POS[l], old = this.img(x, y, `b_${l}_ruin`).setOrigin(0).setDepth(i.depth + 0.3), grew = this.core.s.town.lots[l] === 1; if (!grew) old.destroy()
