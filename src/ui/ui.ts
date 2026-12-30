@@ -23,8 +23,8 @@ export interface Host {
   loadSeason(n: number): Promise<unknown>; seasonChanged(): void; party(season: number): void; gift(id: string): void; built(l: LotId): void
   save(): void; wipe(): void; motion(calm: boolean): void
 }
-/** The guest waits while these are open, and CrazyGames hears that play has stopped. */
-const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'money', 'feast', 'guide', 'opening', 'road', 'seasoncard', 'ending']
+/** Menus and reading breaks stop SDK gameplay; merge, lot, board and festival are active decisions. */
+const STOPS: Overlay[] = ['codex', 'decor', 'settings', 'closing', 'morning', 'night', 'basket', 'over', 'sureReset', 'sureDay', 'sureRun', 'money', 'feast', 'guide', 'opening', 'road', 'seasoncard', 'ending', 'story', 'intro', 'rules']
 const STAY: Overlay[] = ['closing', 'morning', 'night', 'over', 'feast', 'basket']
 
 const kindOf = (o: Order): Guide => (o.wish ? 'wish' : o.pal ? 'pal' : o.kind)
@@ -33,6 +33,8 @@ export class UI {
   screen: Screen = 'shop'; watering = false; party = false
   /** The page has just opened and the clock has not started yet. */
   waiting = true
+  private gameplayBlocked = false
+  setGameplayBlocked(blocked: boolean) { this.gameplayBlocked = blocked; this.play() }
   scene!: ShopScene; host!: Host
   readonly panels: Panels; private places: Places
   private seedId = 'daisy'; private drawer: 'seed' | 'recipe' = 'seed'
@@ -113,7 +115,7 @@ export class UI {
   /** One place decides whether real play is going on; the host site hears each change once. */
   play() {
     const s = this.core.s, run = this.screen === 'drop' || this.screen === 'blocks' ? s.town.runs[this.screen] : null
-    const on = !this.party && !this.stack.some((x) => STOPS.includes(x)) && (this.screen === 'shop' ? s.phase === 'SERVICE' : run ? !run.over : true)
+    const on = !this.waiting && !this.gameplayBlocked && !this.party && !this.stack.some((x) => STOPS.includes(x)) && (this.screen === 'shop' ? s.phase === 'SERVICE' : run ? !run.over : true)
     if (on !== this.playingNow) { this.playingNow = on; if (on) this.platform.gameplayStart(); else this.platform.gameplayStop() }
   }
   resume() { const p = this.core.s.phase; if (p === 'CLOSING' && !this.stack.includes('closing')) this.stack.unshift('closing'); if (p === 'MORNING' && !this.stack.includes('morning')) this.stack.unshift('morning'); this.renderLayer(); this.play() }

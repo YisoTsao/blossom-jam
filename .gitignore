@@ -2,6 +2,8 @@ node_modules/
 dist/
 dist-single/
 dist-preview/
+dist-crazygames/
+.release-tools/
 
 # 美術母版只放本機與專案檔案，不進公開 repo
 /art/

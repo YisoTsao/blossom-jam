@@ -103,6 +103,8 @@ async function boot() {
   // ---- one clock: play time stops while the page is hidden, unfocused, upright, or asking something ----
   let away = false
   const upright = matchMedia('(orientation:portrait) and (pointer:coarse)')
+  const syncOrientation = () => ui.setGameplayBlocked(upright.matches)
+  upright.addEventListener('change', syncOrientation); syncOrientation()
   // Nothing ages before the player can see it: the clock starts once the loading picture is gone, and a shop that was already open waits for the first touch, or five seconds.
   let live = false
   const running = () => live && !document.hidden && !away && !gateOpen() && !upright.matches && !stopped
@@ -122,7 +124,7 @@ async function boot() {
     game.scene.add('shop', scene, true, { core, sound, ui, k })
     requestAnimationFrame(() => {
       $('boot').style.opacity = '0'; setTimeout(() => {
-        $('boot').remove(); const go = () => { if (live) return; live = true; ui.waiting = false; removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true) }
+        $('boot').remove(); const go = () => { if (live) return; live = true; ui.waiting = false; ui.play(); removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true) }
         if (!known || PREVIEW || core.s.phase !== 'SERVICE') { go(); return }
         ui.toast(t('back.wait'), 'ui_sun'); addEventListener('pointerdown', go, true); addEventListener('keydown', go, true); setTimeout(go, 5000)
       }, 400); platform.loadingStop(); track('ready')

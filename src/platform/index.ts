@@ -69,12 +69,21 @@ class CrazyPlatform implements Platform {
     })
   }
 }
-const onCrazyGames = () => /(^|\.)(crazygames\.[a-z.]+|1001juegos\.com)$/.test(location.hostname) || new URLSearchParams(location.search).has('useLocalSdk')
+/** A portal ZIP must activate the SDK even if the Preview tool uses a different host.
+ * External hosting can explicitly add isCrazyGames=true; ordinary web deployment stays local. */
+export function shouldUseSDK(mode: string, hostname: string, search: string) {
+  const q = new URLSearchParams(search)
+  return mode === 'crazygames' || /(^|\.)(crazygames\.[a-z.]+|1001juegos\.com)$/i.test(hostname) || q.has('useLocalSdk') || q.get('isCrazyGames') === 'true'
+}
 const URL_SDK = 'https://sdk.crazygames.com/crazygames-sdk-v3.js'
-const late = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('SDK timeout')), ms))])
+async function late<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try { return await Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('SDK timeout')), ms) })]) }
+  finally { clearTimeout(timer) }
+}
 /** On CrazyGames a missing SDK is a problem to show, never a reason to quietly start a second, empty save. */
-export async function createPlatform(): Promise<Platform> {
-  if (!onCrazyGames()) return new LocalPlatform()
+export async function createPlatform(mode = import.meta.env.MODE): Promise<Platform> {
+  if (!shouldUseSDK(mode, location.hostname, location.search)) return new LocalPlatform()
   try {
     await late(new Promise<void>((ok, no) => { const s = document.createElement('script'); s.src = URL_SDK; s.onload = () => ok(); s.onerror = () => no(new Error('SDK blocked')); document.head.append(s) }), 10000)
     const sdk = (window as unknown as { CrazyGames: { SDK: SDK } }).CrazyGames.SDK
